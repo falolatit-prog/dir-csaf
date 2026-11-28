@@ -1,6 +1,12 @@
 services:
   api:
-    build: ./backend
+    build:
+      context: ./backend
+      args:
+        ENABLE_VISION: ${DIRCSAF_ENABLE_VISION:-0}
+    environment:
+      DIRCSAF_ENABLE_VISION: ${DIRCSAF_ENABLE_VISION:-0}
+      HF_HOME: /data/model-cache
     restart: unless-stopped
     volumes:
       - collections-data:/data
