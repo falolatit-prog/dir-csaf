@@ -118,6 +118,8 @@ def train(db,p,actor):
         if type(horizon) is not int or not 1<=horizon<=3650: raise ValueError("risk horizon_days must be 1 to 3650")
         model=train_risk_model(examples)
         model["horizon_days"]=horizon
+        model["training_feature_hashes"]=sorted({hashlib.sha256(json.dumps(e["features"],sort_keys=True).encode()).hexdigest() for e in examples})
+        if len(model["training_feature_hashes"])!=len(examples): raise ValueError("duplicate feature vectors")
     elif kind in ("recognition","condition_change"):
         rows=[]; seen=set()
         for e in examples:
@@ -224,6 +226,7 @@ def evaluate(db,p,actor):
         else:
             if type(label) is not int or label not in (0,1): raise ValueError("binary label required")
             ids=[hashlib.sha256(json.dumps(e["features"],sort_keys=True).encode()).hexdigest()]
+            if ids[0] in model.get("training_feature_hashes",[]): raise ValueError("training features cannot be reused for evaluation")
             pred=int(predict_risk(model,e["features"])["score"]>=0.5)
         if kind!="risk" and set(ids)&set(model.get("training_photo_ids",[])): raise ValueError("training photos cannot be reused for evaluation")
         key=tuple(sorted(ids))
@@ -236,6 +239,6 @@ def evaluate(db,p,actor):
         key=str(a)+" -> "+str(b);confusion[key]=confusion.get(key,0)+1
     result={"model_id":row["id"],"kind":kind,"n":len(truth),"correct":correct,"accuracy":correct/len(truth),
             "confusion":confusion,"source":source,"status":"user_supplied_evaluation_not_independently_validated",
-            "limitation":"Dataset representativeness and label independence are not established; risk inputs require external partition verification."}
+            "limitation":"Dataset representativeness and label independence are not established; risk temporal and collection-level partitioning requires external verification."}
     with db: audit(db,"model_evaluation",row["id"],actor,result)
     return result
