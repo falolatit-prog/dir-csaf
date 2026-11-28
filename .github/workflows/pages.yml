@@ -5,6 +5,12 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/pages.yml'
+      - 'frontend/public/collection.html'
+      - 'frontend/public/local-collection.js'
+      - 'frontend/public/local-ui.js'
+      - 'frontend/public/stewardship-loop.js'
+      - 'frontend/public/preservation-learning.js'
+      - 'frontend/tests/*.test.cjs'
       - 'frontend/public/demo.html'
       - 'frontend/public/demo-ui.js'
       - 'frontend/public/demo.css'
@@ -39,7 +45,7 @@ jobs:
           dest = Path('pages-dist')
           dest.mkdir(exist_ok=True)
           (dest / 'images').mkdir(exist_ok=True)
-          for name in ['styles.css','demo.css','framework-demo.js','learned-vision.js']:
+          for name in ['styles.css','demo.css','framework-demo.js','learned-vision.js','collection.html','local-collection.js','local-ui.js','stewardship-loop.js','preservation-learning.js']:
               shutil.copyfile(source/name, dest/name)
           html = (source/'demo.html').read_text()
           for name in ['styles.css','demo.css','learned-vision.js','framework-demo.js','demo-ui.js']:
@@ -112,6 +118,10 @@ jobs:
           node --check pages-dist/demo-ui.js
           node --check pages-dist/learned-vision.js
           node --check pages-dist/framework-demo.js
+          node --check pages-dist/local-collection.js
+          node --check pages-dist/local-ui.js
+          node --check pages-dist/stewardship-loop.js
+          node --check pages-dist/preservation-learning.js
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
