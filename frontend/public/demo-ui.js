@@ -7,7 +7,7 @@ let records=[],busy=false,results={},selected=null,refs=null,ready=false;
 function syncButtons(){for(const id of buttons)$(id).disabled=busy||!ready;$('object').disabled=busy;$('export').disabled=busy||!Object.keys(results).length}
 function message(id,text){$(id).replaceChildren(element('p',text,'muted'))}
 function addResult(key,value){results[key]={...value,recorded_at:new Date().toISOString()};syncButtons()}
-async function task(id,fn){if(busy||!ready)return;busy=true;syncButtons();try{await fn()}catch(e){message(id,'Unable to complete: '+e.message)}finally{busy=false;syncButtons()}}
+async function task(id,fn){if(busy||!ready)return;busy=true;syncButtons();const key={'identify-result':'recognition','change-result':'change','reconcile-result':'reconciliation','plan-result':'plan','benchmark-result':'benchmark'}[id];delete results[key];if(key==='recognition'){delete results.reconciliation;$('reconcile-result').replaceChildren()}if(['recognition','change','reconciliation'].includes(key)){delete results.plan;$('plan-result').replaceChildren()}try{await fn()}catch(e){message(id,'Unable to complete: '+e.message)}finally{busy=false;syncButtons()}}
 async function hash(blob){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('')}
 function showBlob(blob,alt){const img=element('img');img.alt=alt;const url=URL.createObjectURL(blob);img.onload=img.onerror=()=>URL.revokeObjectURL(url);img.src=url;return img}
 function image(r){const img=element('img');img.alt=r.title;img.src=r.image_url;let retried=false;img.onerror=()=>{if(!retried){retried=true;img.src='/api/public-image/'+encodeURIComponent(r.id)}else img.replaceWith(link(r.source,'View source image'))};return img}
