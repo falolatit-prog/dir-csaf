@@ -58,29 +58,5 @@ function evaluateOpenSet(rows){
  wrong_accepted:known.filter(r=>accepted(r)&&r.decision.candidate!==r.expected).length,
  known_rejected:known.filter(r=>!accepted(r)).length,unknown_accepted:unknown.filter(accepted).length,unknown_rejected:unknown.filter(r=>!accepted(r)).length}
 }
-async function getPipeline(onProgress){
- if(!pipelinePromise)pipelinePromise=(async()=>{
-  const lib=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2');
-  lib.env.allowLocalModels=false;
-  lib.env.backends.onnx.wasm.numThreads=1;
-  return lib.pipeline('image-feature-extraction',MODEL,{revision:REVISION,device:'wasm',dtype:'q8',progress_callback:onProgress})
- })().catch(e=>{pipelinePromise=null;throw e});
- return pipelinePromise
-}
-async function embed(blob,onProgress){
- const model=await getPipeline(onProgress),bitmap=await createImageBitmap(blob);
- try{
-  if(bitmap.width*bitmap.height>24000000)throw Error('Image dimensions too large');
-  // Identical aspect-preserving square frame for model input and heatmap.
-  const canvas=document.createElement('canvas');canvas.width=SIDE;canvas.height=SIDE;
-  const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,SIDE,SIDE);
-  const scale=Math.min(SIDE/bitmap.width,SIDE/bitmap.height);
-  ctx.drawImage(bitmap,(SIDE-bitmap.width*scale)/2,(SIDE-bitmap.height*scale)/2,bitmap.width*scale,bitmap.height*scale);
-  const framed=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('Image conversion failed')),'image/png'));
-  const url=URL.createObjectURL(framed);
-  try{const tensor=await model(url,{pooling:'none',normalize:false});const display=document.createElement('canvas');display.width=SIDE;display.height=SIDE;display.getContext('2d').drawImage(canvas,14,14,196,196,0,0,224,224);const crop=await new Promise((resolve,reject)=>display.toBlob(b=>b?resolve(b):reject(Error('Image conversion failed')),'image/png'));return {...tokens(tensor),frame:crop}}finally{URL.revokeObjectURL(url)}
- }finally{bitmap.close()}
-}
-const api={MODEL,REVISION,VERSION,cosine,tokens,changes,rank,embed,calibrationSplit,fitRejector,summaryOf,decide,evaluateOpenSet};
-if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.LearnedVision=api;
-})(typeof window!=='undefined'?window:globalThis);
+const api={MODEL,REVISION,VERSION,cosine,tokens,changes,rank,calibrationSplit,fitRejector,summaryOf,decide,evaluateOpenSet};module.exports=api;
+})(globalThis);
