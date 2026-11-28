@@ -29,6 +29,7 @@ export default function App(){
  const [notes,setNotes]=useState('');
  const [queue,setQueue]=useState([]);
  const [busy,setBusy]=useState(false);
+ const [visionFinding,setVisionFinding]=useState(null);
  const [message,setMessage]=useState('Field observations are not identity confirmations.');
  useEffect(()=>{(async()=>{try{
    let id=await AsyncStorage.getItem(CLIENT_KEY);
@@ -68,6 +69,16 @@ export default function App(){
      setMessage('Observation queued locally. Photo will be uploaded when synchronized.');
    }catch(e){Alert.alert('Cannot save observation',e.message)}finally{setBusy(false)}
  }
+ async function analyzeInspection(item){
+   if(busy)return;
+   const pid=item.server_response?.photo_id;
+   if(!pid){Alert.alert('Photograph required','Synchronize an inspection photograph first.');return}
+   if(!/^https:\/\//i.test(apiUrl.trim())||!token.trim()){Alert.alert('Institutional sign in required');return}
+   setBusy(true);setVisionFinding(null);
+   try{const res=await fetch(apiUrl.trim().replace(/\/$/,'')+'/ai/vision/recognize',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({photo_id:pid})});
+   const result=await res.json();if(!res.ok)throw Error(result.error||'Vision inference failed');setVisionFinding(result)}
+   catch(e){setMessage(e.message)}finally{setBusy(false)}
+ }
  async function sync(){
    if(busy)return;
    if(!clientId){Alert.alert('Device not ready','Wait for device initialization.');return}
@@ -94,7 +105,7 @@ export default function App(){
            observer:item.observer,evidence_ref:evidenceRef,...(item.condition?{condition:item.condition,notes:item.notes||'',photo_id:photoId}:photoId?{condition:'unknown',notes:'',photo_id:photoId}:{})})});
        const result=await response.json();
        if(!response.ok)throw new Error(result.error||'HTTP '+response.status);
-       current=markSynced(current,item.local_id,result);
+       current=markSynced(current,item.local_id,{...result,photo_id:photoId});
        await persist(current);
      }
      await AsyncStorage.setItem(SETTINGS_KEY,apiUrl);
@@ -122,9 +133,10 @@ export default function App(){
    <Field label="Access token (not stored)" value={token} onChangeText={setToken} placeholder="Enter session token" autoCapitalize="none" secure={true}/>
    <Text style={styles.hint}>Use an individually provisioned credential and an HTTPS deployment. Local data is not encrypted by this app; use managed devices and fictional records until security review.</Text>
    <Button title={busy?'Synchronizing...':'Synchronize queued observations'} onPress={sync} disabled={busy}/>
+   {visionFinding&&<View style={styles.queueItem}><Text style={styles.queueTitle}>AI identification review</Text><Text>{visionFinding.status.replaceAll("_"," ")}</Text>{visionFinding.candidates.map(c=><Text key={c.object_id}>{c.object_id} · {c.similarity.toFixed(3)}</Text>)}<Text style={styles.hint}>Finding {visionFinding.finding_id}. Candidate ranking requires independent evidence.</Text></View>}
    <Text style={styles.section}>Local observation queue</Text>
    <Text style={styles.hint}>{pending(queue).length} pending of {queue.length} locally saved observations</Text>
-   {queue.slice().reverse().map(item=><View key={item.local_id} style={styles.queueItem}><Text style={styles.queueTitle}>{item.object_id} | {item.observed_location}</Text><Text>{item.sync_status==='synced'?'Synchronized':'Pending sync'}</Text><Text style={styles.hint}>Photo: {item.photo_uri?'stored locally':'none'}</Text></View>)}
+   {queue.slice().reverse().map(item=><View key={item.local_id} style={styles.queueItem}><Text style={styles.queueTitle}>{item.object_id} | {item.observed_location}</Text><Text>{item.sync_status==='synced'?'Synchronized':'Pending sync'}</Text><Text style={styles.hint}>Photo: {item.photo_uri?'stored locally':'none'}</Text>{item.server_response?.photo_id&&<Button title="Analyze artifact with AI" onPress={()=>analyzeInspection(item)} disabled={busy}/>}</View>)}
  </ScrollView></SafeAreaView>
 }
 const styles=StyleSheet.create({
