@@ -16,7 +16,15 @@
       "physical_observation": null,
       "environmental_reading": null,
       "source_reviewed": "2026-11-27",
-      "record_scope": "public_catalog_snapshot"
+      "record_scope": "public_catalog_snapshot",
+      "conservation_history": [
+        {
+          "year": 2007,
+          "event": "Conservation and reframing project initiated",
+          "source": "https://www.metmuseum.org/met-publications/washington-crossing-the-delaware-restoring-an-american-masterpiece",
+          "scope": "historical_project"
+        }
+      ]
     },
     {
       "id": "MET-9482",
@@ -204,6 +212,81 @@
       "environmental_reading": null,
       "source_reviewed": "2026-11-27",
       "record_scope": "public_catalog_snapshot"
+    },
+    {
+      "id": "NARA-DECLARATION",
+      "title": "Declaration of Independence (original engrossed document)",
+      "reference": null,
+      "material": "Parchment",
+      "date": "1776",
+      "institution": "National Archives",
+      "source": "https://www.archives.gov/founding-docs/declaration",
+      "rights": "Publicly accessible institutional record; source link only",
+      "api": null,
+      "expected_location": null,
+      "condition": null,
+      "physical_observation": null,
+      "environmental_reading": null,
+      "source_reviewed": "2026-11-27",
+      "record_scope": "public_catalog_snapshot",
+      "conservation_history": [
+        {
+          "year": 2003,
+          "event": "Conservation examination identified historic folds and creases; treatment and re-encasement documented in 2003.",
+          "source": "https://www.archives.gov/publications/prologue/2003/fall/charters-new-era.html",
+          "scope": "historical_conservation_report"
+        }
+      ]
+    },
+    {
+      "id": "NARA-CONSTITUTION",
+      "title": "Constitution of the United States",
+      "reference": null,
+      "material": "Parchment",
+      "date": "1787",
+      "institution": "National Archives",
+      "source": "https://www.archives.gov/founding-docs/constitution",
+      "rights": "Publicly accessible institutional record; source link only",
+      "api": null,
+      "expected_location": null,
+      "condition": null,
+      "physical_observation": null,
+      "environmental_reading": null,
+      "source_reviewed": "2026-11-27",
+      "record_scope": "public_catalog_snapshot",
+      "conservation_history": [
+        {
+          "year": 2003,
+          "event": "Conservation examination documented adhesive on the reverse of the parchment; treatment and re-encasement reported in 2003.",
+          "source": "https://www.archives.gov/publications/prologue/2003/fall/charters-new-era.html",
+          "scope": "historical_conservation_report"
+        }
+      ]
+    },
+    {
+      "id": "NARA-BILL-OF-RIGHTS",
+      "title": "Bill of Rights",
+      "reference": null,
+      "material": "Parchment",
+      "date": "1791",
+      "institution": "National Archives",
+      "source": "https://www.archives.gov/founding-docs/bill-of-rights",
+      "rights": "Publicly accessible institutional record; source link only",
+      "api": null,
+      "expected_location": null,
+      "condition": null,
+      "physical_observation": null,
+      "environmental_reading": null,
+      "source_reviewed": "2026-11-27",
+      "record_scope": "public_catalog_snapshot",
+      "conservation_history": [
+        {
+          "year": 2003,
+          "event": "Conservation examination documented old folding creases; treatment and re-encasement reported in 2003.",
+          "source": "https://www.archives.gov/publications/prologue/2003/fall/charters-new-era.html",
+          "scope": "historical_conservation_report"
+        }
+      ]
     }
   ]
 }
