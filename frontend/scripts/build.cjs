@@ -5,4 +5,6 @@ fs.mkdirSync(path.join(root,'dist'),{recursive:true});
 for(const name of ['index.html','welcome.html','styles.css','app.js']){
  fs.copyFileSync(path.join(root,'public',name),path.join(root,'dist',name));
 }
+fs.copyFileSync(path.join(root,'public','index.html'),path.join(root,'dist','workspace.html'));
+fs.copyFileSync(path.join(root,'public','welcome.html'),path.join(root,'dist','index.html'));
 console.log('DIR-CSAF static frontend built');
