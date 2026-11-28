@@ -1,0 +1,25 @@
+name: Institutional pilot evaluator tests
+on:
+  pull_request:
+    paths:
+      - 'backend/evaluate_*_pilot.py'
+      - 'backend/tests/test_*_pilot.py'
+      - '.github/workflows/institutional-pilot-tests.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'backend/evaluate_*_pilot.py'
+      - 'backend/tests/test_*_pilot.py'
+      - '.github/workflows/institutional-pilot-tests.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m unittest discover -s backend/tests -p 'test_*_pilot.py' -v
