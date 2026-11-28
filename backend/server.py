@@ -11,6 +11,7 @@ from intelligence import image_signature, match_images, train_risk_model, predic
 from sync import submit_observation
 from access import authenticate, permitted
 import extensions as ext
+import learned_vision as vision
 import hashlib
 from stewardship import initialize, add_evidence, save_assessment, create_action, transition_action, dashboard, list_objects, list_actions
 
@@ -60,6 +61,15 @@ class Handler(BaseHTTPRequestHandler):
         with closing(connect(DB_PATH)) as db:
             initialize(db)
             ext.initialize_extensions(db)
+            vision.initialize(db)
+            if method=='POST' and path=='/ai/vision/reference':
+                return self.respond(201,vision.approve_reference(db,payload,actor))
+            if method=='POST' and path=='/ai/vision/recognize':
+                return self.respond(200,vision.recognize(db,payload,actor))
+            if method=='POST' and path=='/ai/vision/change':
+                return self.respond(200,vision.change(db,payload,actor))
+            if method=='GET' and path=='/ai/vision/findings':
+                return self.respond(200,vision.findings(db))
             if method=="GET" and path=="/me":
                 return self.respond(200,{"id":actor,"role":role})
             if method=="GET" and path=="/catalog":
@@ -149,6 +159,8 @@ class Handler(BaseHTTPRequestHandler):
     def safe_dispatch(self, method):
         try:
             self.dispatch(method)
+        except vision.VisionUnavailable as e:
+            self.respond(503, {'error':str(e)})
         except (KeyError, ValueError, json.JSONDecodeError) as e:
             self.respond(400, {"error":str(e)})
         except LookupError as e:
