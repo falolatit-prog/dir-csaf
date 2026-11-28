@@ -89,6 +89,10 @@ class Handler(BaseHTTPRequestHandler):
                     payload["client_id"]=hashlib.sha256((actor+"\0"+payload["client_id"]).encode()).hexdigest()
                 for key in ("observer","reviewer","actor"):
                     if key in payload: payload[key]=actor
+            if method=="GET" and path=="/inspections":
+                from sync import initialize as initialize_sync
+                initialize_sync(db)
+                return self.respond(200,[dict(r) for r in db.execute("SELECT o.*,i.condition,i.notes,i.photo_id FROM observations o LEFT JOIN inspection_details i ON o.id=i.observation_id ORDER BY observed_at DESC LIMIT 100")])
             if method == "GET" and path == "/dashboard":
                 return self.respond(200, dashboard(db))
             if method == "GET" and path == "/objects":
