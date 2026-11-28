@@ -11,7 +11,7 @@ const local=require('./shared/local-collection'),loop=require('./shared/stewards
 const fresh={id:'',title:'',material:'',location:'',condition:'unknown',operator:'',tags:'',notes:'',from:'',to:'',actor:'',owner:'',evidence:'',temperature:'',humidity:'',minT:'',maxT:'',minH:'',maxH:'',cutoff:''};
 const conditions=['unknown','good','fair','poor','critical'];
 const stamp=()=>new Date().toISOString();
-export default function StewardshipScreen({onClose,onLegacy}){
+export default function StewardshipScreen({onClose,onLegacy,onNavigate}){
  const [data,setData]=useState([]),[p,setP]=useState(fresh),[mode,setMode]=useState('home'),[oid,setOid]=useState(''),[photos,setPhotos]=useState([]),[message,setMessage]=useState(''),[busy,setBusy]=useState(false),[matched,setMatched]=useState(false),[checked,setChecked]=useState(false),[env,setEnv]=useState(false),[choice,setChoice]=useState(null),[follow,setFollow]=useState(''),[reviewed,setReviewed]=useState(false),[fit,setFit]=useState(null),[neighbors,setNeighbors]=useState([]),[query,setQuery]=useState('');const lock=useRef(false);
  const record=data.find(r=>r.id===oid);
  const set=(k,v)=>setP(x=>({...x,[k]:v}));
@@ -27,7 +27,7 @@ export default function StewardshipScreen({onClose,onLegacy}){
  async function saveNew(){
   if(!photos.length||photos.length>5)throw Error('Choose one to five references');
   if(data.some(r=>r.id===p.id.trim()))throw Error('Accession already registered');
-  const stored=[];let saved=false;try{for(const uri of photos)stored.push(await index(await Store.persistPhoto(uri)));const r=local.registration(p,stored);await Store.save(r);saved=true;setOid(r.id);setP(fresh);setPhotos([]);await refresh();setMode('detail');setMessage('Saved '+r.id+'; '+stored.filter(x=>x.embedding).length+'/'+stored.length+' references indexed.')}finally{if(!saved)for(const x of stored)await FS.deleteAsync(x.uri,{idempotent:true})}
+  const stored=[];let saved=false;try{for(const uri of photos)stored.push(await index(await Store.persistPhoto(uri)));const r=local.registration(p,stored);await Store.save(r);saved=true;setOid(r.id);setP(fresh);setPhotos([]);await refresh();onNavigate?.();setMode('detail');setMessage('Saved '+r.id+'; '+stored.filter(x=>x.embedding).length+'/'+stored.length+' references indexed.')}finally{if(!saved)for(const x of stored)await FS.deleteAsync(x.uri,{idempotent:true})}
  }
  async function updateReferences(){
   const r=requireRecord(),stored=[];let saved=false;try{if(r.photos.length+photos.length>5)throw Error('Maximum five references');for(const uri of photos){const x=await Store.persistPhoto(uri);stored.push(x);if([...r.photos,...stored.slice(0,-1)].some(y=>y.sha256===x.sha256))throw Error('Duplicate reference photograph')}const all=[];for(const x of [...r.photos,...stored])all.push(x.model===MODEL_KEY?x:await index(x));await Store.save({...r,photos:all,tags:local.tags(p.tags),version:r.version+1},r.version);saved=true;setPhotos([]);await refresh();setMessage('Reference and tag updates saved. '+all.filter(x=>x.embedding).length+'/'+all.length+' indexed.')}finally{if(!saved)for(const x of stored)await FS.deleteAsync(x.uri,{idempotent:true})}
@@ -43,7 +43,7 @@ export default function StewardshipScreen({onClose,onLegacy}){
   }finally{if(!saved)await FS.deleteAsync(photo.uri,{idempotent:true})}
  }
  function select(r){setOid(r.id);setP({...fresh,tags:r.tags.join(', '),from:r.movements?.at(-1)?.to||r.location});setPhotos([]);setChoice(null);setFollow('');setChecked(false);setMatched(false);setEnv(false);setNeighbors([])}
- function switchMode(m){setMode(m);setMessage('');if(m==='register')setP(fresh);if(m==='reference'&&record)setP(x=>({...x,tags:record.tags.join(', ')}));if(m==='movement'&&record)setP(x=>({...x,from:record.movements?.at(-1)?.to||record.location}));setPhotos([]);setChoice(null);setFollow('');setChecked(false);setReviewed(false);setNeighbors([])}
+ function switchMode(m){onNavigate?.();setMode(m);setMessage('');if(m==='register')setP(fresh);if(m==='reference'&&record)setP(x=>({...x,tags:record.tags.join(', ')}));if(m==='movement'&&record)setP(x=>({...x,from:record.movements?.at(-1)?.to||record.location}));setPhotos([]);setChoice(null);setFollow('');setChecked(false);setReviewed(false);setNeighbors([])}
  const selectedIssue=choice?.type==='finding'?choice:null,selectedAction=choice?.type==='action'?record?.corrections?.find(a=>a.id===choice.id):null;
  const findings=data.flatMap(r=>(r.inspections.at(-1)?.assessment?.issues||[]).map(x=>({...x,oid:r.id}))).sort((a,b)=>b.priority-a.priority);
  const openActions=loop.queue(data),inspections=data.reduce((n,r)=>n+r.inspections.length,0);
