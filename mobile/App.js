@@ -1,5 +1,5 @@
 import React, {useEffect,useState} from 'react';
-import {Alert,Image,KeyboardAvoidingView,Platform,SafeAreaView,ScrollView,StyleSheet,Text,TextInput,TouchableOpacity,View} from 'react-native';
+import {Alert,Image,KeyboardAvoidingView,Platform,SafeAreaView,StatusBar as NativeStatusBar,ScrollView,StyleSheet,Text,TextInput,TouchableOpacity,View} from 'react-native';
 import {CameraView,useCameraPermissions} from 'expo-camera';
 import * as FileSystem from 'expo-file-system/legacy';
 import {manipulateAsync,SaveFormat} from 'expo-image-manipulator';
@@ -18,6 +18,7 @@ export default function App(){
  const [scanning,setScanning]=useState(false);
  const [localMode,setLocalMode]=useState(true);
  const [legacyMode,setLegacyMode]=useState(false);
+ const localScroll=React.useRef(null);
  const [cameraPermission,requestCameraPermission]=useCameraPermissions();
  const scanLock=React.useRef(false);
  async function startScan(){const p=cameraPermission?.granted?cameraPermission:await requestCameraPermission();if(!p.granted){Alert.alert('Camera permission required');return}scanLock.current=false;setScanning(true)}
@@ -117,7 +118,7 @@ export default function App(){
    }catch(e){setMessage('Synchronization stopped. Remaining observations stay queued: '+e.message)}
    finally{setBusy(false)}
  }
- if(localMode)return <SafeAreaView style={styles.root}><StatusBar style="dark"/><ScrollView contentContainerStyle={styles.content}>{legacyMode?<LocalCollectionScreen onClose={()=>setLegacyMode(false)}/>:<StewardshipScreen onClose={()=>setLocalMode(false)} onLegacy={()=>setLegacyMode(true)}/>}</ScrollView></SafeAreaView>;
+ if(localMode)return <SafeAreaView style={[styles.root,{backgroundColor:"#F6F5F0"},Platform.OS==="android"&&{paddingTop:NativeStatusBar.currentHeight||24,paddingBottom:24}]}><StatusBar style="dark"/><ScrollView ref={localScroll} keyboardShouldPersistTaps="handled" contentContainerStyle={{flexGrow:1}}>{legacyMode?<LocalCollectionScreen onClose={()=>setLegacyMode(false)}/>:<StewardshipScreen onNavigate={()=>localScroll.current?.scrollTo({y:0,animated:false})} onClose={()=>setLocalMode(false)} onLegacy={()=>setLegacyMode(true)}/>}</ScrollView></SafeAreaView>;
  if(scanning)return <SafeAreaView style={styles.root}><CameraView style={{flex:1}} barcodeScannerSettings={{barcodeTypes:['qr','code128','code39','ean13','ean8','upc_a','upc_e']}} onBarcodeScanned={({data})=>{if(scanLock.current)return;scanLock.current=true;setScanning(false);const value=String(data).trim();if(!/^[A-Za-z0-9._-]{1,128}$/.test(value)){Alert.alert('Unsupported label','Enter the collection identifier manually.');return}setObjectId(value);setMessage('Label captured. Confirm the object against the collection record.')}}/><Button title="Cancel scanning" onPress={()=>setScanning(false)}/></SafeAreaView>;
  return <SafeAreaView style={styles.root}><StatusBar style="light"/><ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
    <View style={styles.header}><Text style={styles.heading}>DIR-CSAF</Text><Text style={styles.subtitle}>COLLECTIONS STEWARDSHIP</Text><Text style={styles.headerSmall}>Field inspections</Text></View>
