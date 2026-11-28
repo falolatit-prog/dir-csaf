@@ -3,6 +3,28 @@ module.exports=async function handler(req,res){
  res.setHeader('Cache-Control','no-store');
  res.setHeader('X-Content-Type-Options','nosniff');
  const path=(Array.isArray(req.query.path)?req.query.path:[req.query.path||'']).join('/');
+ if(req.method==='GET'&&path.startsWith('public-image/')){
+   const id=path.slice('public-image/'.length);
+   const record=require('../public/collections.json').records.find(r=>r.id===id&&r.image_url);
+   if(!record)return res.status(404).json({error:'No licensed reference image'});
+   const hosts=new Set(['images.metmuseum.org','collectionapi.metmuseum.org','www.archives.gov','cdn.loc.gov']);
+   try{
+     let url=new URL(record.image_url),response;
+     const signal=AbortSignal.timeout(7000);
+     for(let hop=0;hop<4;hop++){
+       if(url.protocol!=='https:'||!hosts.has(url.hostname)||url.username||url.password||url.port)throw Error('invalid image source');
+       response=await fetch(url,{signal,redirect:'manual'});
+       if(response.status>=300&&response.status<400){url=new URL(response.headers.get('location'),url);continue}
+       break;
+     }
+     const type=(response.headers.get('content-type')||'').split(';')[0];
+     if(!response.ok||!['image/jpeg','image/png','image/webp'].includes(type))throw Error('image unavailable');
+     const reader=response.body.getReader();let length=0;const chunks=[];
+     while(true){const {done,value}=await reader.read();if(done)break;length+=value.length;if(length>3500000){await reader.cancel();throw Error('image too large')}chunks.push(Buffer.from(value))}
+     res.setHeader('Content-Type',type);res.setHeader('Cache-Control','public, max-age=86400, s-maxage=604800');
+     return res.status(200).send(Buffer.concat(chunks));
+   }catch{return res.status(502).json({error:'Source image temporarily unavailable'})}
+ }
  const individual=process.env.DIRCSAF_AUTH_MODE==='individual';
  if(req.method==='GET'&&path==='access-status')return res.status(200).json({institutionalAccessConfigured:Boolean(individual&&process.env.DIRCSAF_BACKEND_URL)});
  if(!allowed(req.method,path))return res.status(404).json({error:'Route unavailable'});
