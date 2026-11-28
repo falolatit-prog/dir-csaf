@@ -19,3 +19,19 @@ Need authorized object-level observations with dated images, independent conditi
  
 ## Acceptance boundaries
 External region detection tests one computer vision component. It does not demonstrate inventory control, future deterioration prediction, operational improvement or preservation outcomes. The browser and mobile app remain separate from this offline pilot. Institutional data must be authorized, anonymized as appropriate and stored outside the public repository.
+
+## E. Executable institutional comparisons
+Two private-input evaluators are implemented. They require a frozen protocol timestamp, authorization reference, pseudonymous object identifiers, identical evidence-snapshot SHA-256 values for both methods, separate reviewers and independent blinded adjudication. These declarations are input assertions and do not authenticate the institution or reviewers. Never commit actual private pilot input or object locations.
+
+### Inventory accountability
+`python backend/evaluate_inventory_pilot.py PRIVATE/inventory.json --output PRIVATE/inventory-result.json`
+
+Input schema: scope (authorized_institutional or controlled_fixture), protocol_id, institution_code, authorization_ref, protocol_frozen_at, cases. Each case includes case_id, object_code, evidence_snapshot_sha256, adjudicator, adjudication_ref, adjudicator_blinded, adjudicated_at, truth, existing_procedure, dircsaf. Truth and both methods' findings are complete mappings of location_conflict, movement_chain_conflict, identifier_conflict and missing_evidence to present, absent or unresolved. Each method includes reviewer, evidence_snapshot_sha256, blinded_to_other_result, completed_at, positive measured seconds and findings. Report confusion counts, explicit abstentions, adjudication coverage, recall and specificity including abstentions, precision, paired differences, median paired seconds saved and an exploratory clustered bootstrap over distinct objects when at least ten exist. Unresolved truth is excluded and counted. Predeclare sample, procedures, reviewer allocation and timing start/end; counterbalance reviewer assignments across objects to reduce reviewer confounding.
+
+### Preservation planning
+`python backend/evaluate_preservation_pilot.py PRIVATE/planning.json --output PRIVATE/planning-result.json`
+
+Input schema: scope, protocol_id, institution_code, authorization_ref, protocol_frozen_at, expert_reviewer, expert_rubric_ref, adjudication_ref, expert_blinded, adjudicated_at, budget_frozen_before_review, review_budget, cases, existing_procedure, dircsaf. Each case includes object_code, evidence_snapshot_sha256, expert_priority (0-3 or null when unresolved). Predeclare the meaning of each grade with the conservator (3 is urgent), review budget and eligible cohort. Each method includes reviewer, blinded_to_other_result, completed_at, snapshot_hashes (object-code to evidence hash mapping), ranking (ordered object codes) and abstained (remaining codes). Both methods must cover the same cohort. Report urgent-case retrieval and precision at fixed budget, unresolved selections, urgent abstentions, and NDCG only if all priorities are adjudicated. This measures agreement with expert judgment, not future damage prevented.
+
+### Verification record
+Eight Python unittest cases passed locally on source files whose Git blob hashes matched the repository exactly: four inventory evaluation tests and four preservation planning tests. These are controlled software checks; no actual institution provided inputs. No external ArtInsight result was accessible in the connector at this checkpoint; local DNS cannot resolve huggingface.co or api.github.com. Do not report external performance until a successful measured JSON is retrieved and reviewed.
