@@ -1,73 +1,69 @@
 # DIR-CSAF: Data-Informed, Risk-Based Collections Stewardship and Accountability Framework
 
-**Technical white paper | Implementation edition | November 2026**
+**Technical white paper | Draft v0.3 | November 28, 2026**
 
 ## Abstract
 
-DIR-CSAF integrates digital collection records, physical observations, photographic evidence, environmental measurements and fitted machine-learning models in a common stewardship workflow. A web workspace supports collection administration, discrepancy review and preservation actions; a React Native field application captures observations and synchronizes them to a persistent API. The framework separates advisory model outputs from authoritative human decisions and records evidence references and audit events. Thirteen synthetic engineering checks have been executed successfully on hash-verified repository files. These results establish the tested software behavior only, not institutional effectiveness, real-world recognition accuracy or reliable deterioration forecasts.
+DIR-CSAF integrates computer vision, collection records, environmental observations, and longitudinal condition assessments into an evidence-linked stewardship workflow for museums and archives. Its purpose is to improve inventory accountability, support preservation planning and safeguard cultural heritage through earlier detection of discrepancies, transparent prioritization, documented intervention and independent follow-up. The implementation includes a static browser workspace, an offline-first React Native application with SQLite, and an optional institutional Python API. DINOv2 representations support image retrieval and spatial feature-change analysis; a regularized logistic model evaluates later recorded condition worsening against condition-only and prevalence baselines. The current evidence establishes selected engineering behavior on controlled fixtures. External damage-region, authentic longitudinal and institution-level comparative results remain unavailable. The framework does not equate visual similarity with verified identity or changes in feature space with diagnosed deterioration.
 
-## 1. Purpose and scope
+## 1. Context and objectives
 
-Collections staff must reconcile recorded inventory information with physical observations, maintain provenance, and allocate limited preservation resources. DIR-CSAF connects these activities in a single information system. It treats identity, location, custody, condition, environmental exposure and review outcomes as separate records. Agreement between records is not proof of physical identity; disagreement creates a case requiring human evaluation.
+Collection cataloging, condition reporting, movement control and risk-based preservation are established practices [1–4]. Digital catalog records and AI-assisted image retrieval are supporting capabilities rather than sufficient differentiators. DIR-CSAF connects these functions to a closed-loop workflow: observe, detect, prioritize, assign, intervene, verify and reopen if unresolved. The objectives are to improve the detection and reconciliation of inventory discrepancies, enable more informed allocation of limited conservation resources, and support documented mitigation of collection risks. Scalability across institutions and object types is an evaluation objective, not an established result. The implementation can supplement existing collection management systems; it does not claim to replace professional conservation judgment.
 
-## 2. Architecture
+## 2. Architecture and evidence model
 
-The public website and operational dashboard are delivered as a Vercel-hosted static frontend with an allowlisted API proxy. The React Native/Expo application supports camera scanning, photograph capture, local inspection queues and HTTPS synchronization. A Python API persists records in SQLite. Docker Compose defines a private API network, persistent data volume and Caddy HTTPS gateway. Individual access tokens are stored as digests in a private registry and mapped to reader, field, reviewer and administrator roles.
+The browser workspace uses IndexedDB for locally registered accessions, up to five reference photographs, staff-approved tags, inspections, movements and corrective actions. It uses Transformers.js for DINOv2 and optional CLIP tag suggestions. The native application uses SQLite and persistent app photo storage, a version-checked write adapter, a non-destructive import of previous local records, and shared stewardship logic. Native photographs are JPEG derivatives; file hashes describe stored bytes, not the unmodified camera capture. Native ONNX inference is implemented but not device-verified. An institutional Python API retains separate records, role-based access tokens, image evidence, model findings, sync receipts, actions and audit events. Docker Compose supports a private network, persistent storage and an HTTPS gateway. The native standalone workspace and institutional synchronization screen are distinct; full synchronization of the new local record schema is not yet implemented.
 
-Core entities are collection objects, observations, inspection details, discrepancy cases, evidence, photographic assets, environmental readings and limits, fitted models, preservation actions and audit events. Observations and sync receipts are written atomically. The client request identifier is bound to a canonical payload digest, and identical retries return the earlier receipt. The received image bytes and a normalized derivative are stored separately; SHA-256 digests document their integrity. Resizing in the client means the received bytes need not be the original camera file.
+An object identifier is assigned by authorized staff. Identity, location, condition, evidence, environmental exposure and review outcomes are independent fields. Photo hashes, model versions, evidence references, staff identifiers and timestamps support review. A hash establishes byte integrity, not physical authenticity, capture time or provenance. Local staff identifiers are self-reported; the local database is not encrypted or an immutable institutional audit authority.
 
-## 3. Workflow
+## 3. Learned visual intelligence
 
-1. Register the object and expected location with a source reference.
-2. Record a physical inspection: scanned or entered identifier, location, observed condition, notes and evidence.
-3. Transfer photographs over HTTPS and link the media receipt to the observation.
-4. Open a discrepancy case if the observed location differs from the expected location.
-5. Apply fitted model inference to documented photographs or normalized risk features.
-6. Review candidate outputs and determine preservation actions.
-7. Record decisions and evidence references in the audit trail.
+DINOv2 is a pretrained self-supervised visual encoder [5]. The browser uses the pinned Xenova/dinov2-small ONNX representation with a quantized runtime. Native code downloads the corresponding 24.5 MB model, checks the published SHA-256, and loads it via ONNX Runtime [6–7]. Native preprocessing uses aspect-preserving white padding, bilinear interpolation and ImageNet normalization with a 224 × 224 input. The expected output has 257 tokens of 384 dimensions: one global token and a 16 × 16 patch grid. Native and browser preprocessing are separately versioned; their embeddings are not assumed interchangeable.
 
-The mobile queue can hold observations before network access is available. Synchronization is idempotent; failed transfers leave records queued. A case approval or recorded action verification is not an independent authentication of physical evidence.
+Given query embedding q and reference r, cosine similarity s(q,r) = (q·r)/(||q|| ||r||). Multiple photographs are grouped by accession and ranked by maximum compatible-reference similarity. An exact query-file hash is excluded when evaluating independent evidence. The fixed public-gallery demonstration uses an exploratory rejection cutoff derived from withheld reference queries and a top-two margin, with separate evaluation query objects. Local collections without sufficient independent calibration return unverified visual neighbors, not accepted identities. A staff member checks the accession before an inspection is attached. Browser CLIP suggestions classify against a bounded vocabulary; the native application suggests existing staff-approved tags from visual neighbors. Neither establishes material composition or authenticity.
 
-## 4. AI methodology
+For earlier and later photographs, patch distance d_j = 1 - cosine(p_j,t_j), j=1,...,256. The system retains the spatial grid, mean and maximum distances and hashes of both photographs. This is feature-change visualization, not a damage segmentation or diagnosis. Pose, illumination, scale, handling and image compression can alter the representation. Only a staff-attested matched capture contributes the mean to multimodal risk inputs; even then physical change requires professional review. Failed inference remains unavailable rather than silently substituting a result.
 
-### 4.1 Visual object recognition
+## 4. Inventory and preservation decisions
 
-The implemented classifier uses 192 normalized spatial RGB values (8 × 8 × 3) and 24 normalized color histogram bins (8 per channel), giving a 216-component vector. For each labeled object class, the mean feature vector is fitted from reference photographs. Candidates are ranked by root mean squared distance from the query vector to each class centroid. The classifier is supervised and learns class representatives; its fixed features are not a pretrained deep network. Average-hash Hamming distance is available as a separate non-learned matching baseline. Candidate ranking must not be treated as proof of object identity.
+The movement workflow records origin, destination, staff and authorization reference; an invalid origin-to-destination chain is rejected. Inspections compare observed location to the documented expected destination. The institutional backend also estimates transition rarity from earlier reviewed movements, not a probability of theft or loss.
 
-### 4.2 Photographic condition-change classification
+Environmental measurements are compared with institution-approved temperature and relative-humidity limits. No universal material threshold is implied. The review engine integrates observed condition severity, condition worsening, location disagreement, environmental excursion and learned visual feature differences. Missing observations remain null, and unknown condition is not interpreted as good condition. The current action priority is a transparent policy rule, not a learned damage probability: critical recorded condition receives highest priority, environmental and location conflicts are flagged, and incomplete or visual evidence calls for review. Staff allocate work and approve interventions.
 
-For two photographs assigned to the same object, the feature representation is the componentwise absolute difference between their vectors. A centroid classifier is fitted on independently labeled changed/unchanged pairs. The output is an advisory ranking. Lighting, background, scale, pose and camera characteristics can confound the classifier; standardized capture and expert annotation are essential.
+An assigned action records rationale, owner, implementation evidence and a later inspection. The review logic requires a different staff identifier, different photo hash, and new evidence after implementation. Objective record checks can support location, condition or environmental resolution; other findings require explicit reviewer attestation. An unresolved finding can be reopened. These controls encourage independent review but do not authenticate a physical conservation outcome.
 
-### 4.3 Predictive preservation risk
+## 5. Longitudinal preservation model
 
-A regularized logistic regression is fitted to binary outcomes defined over an explicitly supplied horizon in days. Inputs are normalized condition severity, environmental exposure, documentation gap and unresolved discrepancy. The model score is sigmoid(b + sum(w_i x_i)). Fitted weights and per-feature contributions support inspection of the decision. Inputs must be defined consistently before training. Scores remain unvalidated and are not calibrated probabilities of deterioration.
+The exploratory logistic model uses five normalized inputs x: severity, worsening from earlier condition, location disagreement, environmental excursion, and matched-capture mean patch distance. The score is sigmoid(b + sum(w_i x_i)). One complete snapshot per object is linked to a later observation 75–105 days after the snapshot, with different staff identifier and photo hash. The binary label is later staff-recorded condition worsening, not verified physical deterioration. Interventions and changes in exposure can confound this outcome. A frozen time cutoff separates training outcomes from later held-out snapshots; the current feasibility gate is 20 distinct training objects and 10 distinct held-out objects, with both outcomes represented in each. Compare against a fitted condition-only model and constant training prevalence. Brier score = mean((p_i-y_i)^2); lower is better. The software scores a new post-fit object only if the exploratory model beats both baselines and all inputs are complete. This is not proof of calibration or generalizability; larger external evaluation and uncertainty assessment are necessary.
 
-Environmental observations record temperature, relative humidity, location and timestamp. Administrators configure location-specific limits; readings outside those limits are flagged. The environmental limit check is deterministic, not AI, and no universal conservation threshold is assumed.
+## 6. Verification and evaluation plan
 
-### 4.4 Evaluation and decision controls
+The repository documents earlier browser logic checks and eight Python evaluator tests. This edition adds five native tensor/shape tests and reruns ten shared stewardship callbacks; all fifteen passed in a JavaScript assertion harness, with the three portable stewardship modules matching browser sources. These tests exercise the numerical and workflow logic, not real ONNX inference, SQLite execution on a phone, native UI or device performance.
 
-Models are stored with version identifiers and source descriptions. Evaluation reports sample count, correct predictions, accuracy and confusion counts; exact reuse of training photo identifiers or risk feature hashes is rejected. This is not a guarantee of collection-level or temporal independence. Human approval is separate from inference. Preservation actions use a constrained status workflow, and the baseline capacity planner ranks by score without automatically executing treatments.
+A controlled forecast fixture with 20 training and 10 held-out objects yielded Brier scores 0.0038163 (multimodal), 0.25 (condition-only), 0.25 (prevalence). Labels were deliberately derived from input features; this verifies the comparative implementation only and is not evidence of prediction accuracy in museums.
 
-## 5. Technical verification
+The external ArtInsight pilot [8] uses fixed 14 training paintings and six held-out paintings, specialist polygons and point annotations, DINOv2 patch representations versus RGB/texture and prevalence baselines. The code and runner are committed. No measured external result has been retrieved. Background patches are unannotated, not confirmed undamaged; restoration filler is not necessarily active deterioration. Smithsonian treatment case descriptions and Kress documentation [9–10] can support treatment case analysis; they do not constitute an authenticated 90-day forecasting cohort.
 
-The local verification record documents six passing backend checks and seven passing JavaScript checks, with exact source and test Git blob hashes. Backend fixtures exercise synthetic recognition, condition change, risk ordering, environmental limit handling, photo rejection, duplicate submission and access roles. JavaScript tests cover allowlisted routes, bearer-token handling, HTTPS-only backend routing and offline queue behavior.
+For inventory accountability, compare DIR-CSAF with existing staff procedures using identical evidence hashes, separate reviewers and independent blinded adjudication. Measure false positives, false negatives, abstentions, correct-fraction difference, paired time saved and object-clustered exploratory uncertainty. For preservation planning, compare expert-adjudicated urgent-case recall, precision and ranking gain at a predeclared review budget. Unknown labels must not be coded as negatives. For preservation outcomes, collect dated authorized inspections, environmental observations, movements and independent follow-up; evaluate forecasts on later distinct objects. An intervention-effectiveness study must separately address causal attribution, case mix and follow-up. A multi-institution study is needed before claims of broad transfer or scalability.
 
-The small synthetic fixtures demonstrate software mechanics, not representative field performance. No institutional data, expert ratings, production security assessment, native-device verification or final deployment results are claimed in this edition.
+## 7. Deployment, limitations and next steps
 
-## 6. Operational and evaluation boundaries
+The browser can be served as static files; the optional API supports authenticated institutional operation. The native app requires a custom build for ONNX Runtime. A GitHub Actions Android ARM64 preview build has been configured; a successfully built installable APK and on-device inference have not yet been confirmed. First use requires a verified model download, after which inference is designed to operate without connectivity. A phone test must exercise reference registration, offline image inference, reload persistence, movement, environmental exception, corrective action, independent follow-up and evidence export. The new SQLite workspace is single-device, not a shared system of record. Production use requires authorization, authentication, role enforcement, encryption and backup policies, access controls, restore testing, secure synchronization, capture standards and professional review. Neither institutional effectiveness nor preservation benefit is established at this stage.
 
-The single-institution deployment is not a multi-tenant security architecture. The local mobile queue is not encrypted by the application. The database audit table is append-oriented at application level, not cryptographically immutable. External evidence references can be inaccurate or fabricated. The system requires institutional access authorization, controlled evidence collection, appropriate data retention, managed devices, backups, operational review and independently labeled datasets before reliance on real collection decisions.
+## 8. Conclusion
 
-A field evaluation should partition photographs by capture session and objects where applicable, measure top-k retrieval and false matching, assess sensitivity and specificity of condition-change classification, and evaluate time-separated deterioration outcomes with calibration and uncertainty measures. Comparisons should include deterministic baselines and conservator judgment. No accuracy target or improvement claim is made without measured evidence.
+DIR-CSAF implements a workflow that connects learned visual evidence, inventory reconciliation, preservation planning and corrective-action follow-up. Its contribution is the integration and accountable decision process, not a claim of first-ever AI recognition or risk management. The current evidence supports specific software mechanisms; authentic data, independent adjudication and operational evaluations are required to determine whether the framework measurably strengthens collections stewardship.
 
-## 7. Conclusion
+## References
 
-DIR-CSAF provides an integrated implementation of evidence-centered collections stewardship, connecting mobile field observations to a web workspace and fitted model workflows. The architecture is designed to support transparent, risk-informed human decisions. The current evidence supports the tested engineering mechanisms; stronger claims require representative datasets, independent professional evaluation and operational deployment verification.
-
-## Implementation references
-
-- Backend: backend/dircsaf.py, backend/stewardship.py, backend/sync.py, backend/extensions.py, backend/intelligence.py, backend/access.py and backend/server.py.
-- Web: frontend/public/index.html, frontend/public/welcome.html, frontend/public/app.js and frontend/api/.
-- Mobile: mobile/App.js, mobile/src/queue.cjs, mobile/eas.json.
-- Verification: docs/LOCAL_VERIFICATION_2026-11-27.md.
-- Deployment: docs/DEPLOYMENT.md.
+1. American Alliance of Museums, Collections Stewardship Standards: https://www.aam-us.org/programs/ethics-standards-and-professional-practices/collections-stewardship-standards/
+2. Metropolitan Museum of Art, Collection record 13630: https://www.metmuseum.org/art/collection/search/13630
+3. Collections Trust, Spectrum: https://collectionstrust.org.uk/spectrum/
+4. Smithsonian Office of Inspector General, collections management audit: https://www.si.edu/Content/OIG/Audits/2020/OIG-A-20-05.pdf
+5. Oquab et al. (2023), DINOv2: Learning Robust Visual Features without Supervision: https://arxiv.org/abs/2304.07193
+6. Xenova, dinov2-small model files: https://huggingface.co/Xenova/dinov2-small/tree/main/onnx
+7. Microsoft, ONNX Runtime React Native: https://onnxruntime.ai/docs/get-started/with-javascript/react-native.html
+8. ArtInsight Dataset (2025): https://doi.org/10.5281/zenodo.15640972
+9. Smithsonian American Art Museum, Before and After Conservation: https://americanart.si.edu/art/conservation/before-after
+10. Kress Paintings Conservation: https://www.kressconservation.org/conserved-artwork
+11. DIR-CSAF implementation and documented evidence: https://github.com/falolatit-prog/dir-csaf ; docs/FRAMEWORK_DEMONSTRATION.md ; docs/EXTERNAL_CONSERVATION_EVALUATION.md ; mobile/src/StewardshipScreen.js ; mobile/src/nativeVision.js ; frontend/public/stewardship-loop.js ; frontend/public/preservation-learning.js .

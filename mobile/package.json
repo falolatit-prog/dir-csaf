@@ -21,7 +21,9 @@
     "expo-image-manipulator": "~14.0.0",
     "expo-sqlite": "~16.0.10",
     "expo-sharing": "~14.0.8",
-    "expo-crypto": "~15.0.9"
+    "expo-crypto": "~15.0.9",
+    "onnxruntime-react-native": "1.24.3",
+    "jpeg-js": "0.4.4"
   },
   "devDependencies": {}
 }

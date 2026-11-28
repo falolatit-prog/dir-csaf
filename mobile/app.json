@@ -33,7 +33,8 @@
           "cameraPermission": "Allow DIR-CSAF to scan collection labels.",
           "recordAudioAndroid": false
         }
-      ]
+      ],
+      "onnxruntime-react-native"
     ]
   }
 }

@@ -7,6 +7,7 @@ import * as ImagePicker from 'expo-image-picker';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {StatusBar} from 'expo-status-bar';
 import LocalCollectionScreen from './src/LocalCollectionScreen';
+import StewardshipScreen from './src/StewardshipScreen';
 const {add,markSynced,pending}=require('./src/queue.cjs');
 const STORAGE_KEY='dircsaf.field.queue.v1';
 const SETTINGS_KEY='dircsaf.field.api.v1';
@@ -16,6 +17,7 @@ function Field({label,value,onChangeText,placeholder,autoCapitalize='sentences',
 export default function App(){
  const [scanning,setScanning]=useState(false);
  const [localMode,setLocalMode]=useState(true);
+ const [legacyMode,setLegacyMode]=useState(false);
  const [cameraPermission,requestCameraPermission]=useCameraPermissions();
  const scanLock=React.useRef(false);
  async function startScan(){const p=cameraPermission?.granted?cameraPermission:await requestCameraPermission();if(!p.granted){Alert.alert('Camera permission required');return}scanLock.current=false;setScanning(true)}
@@ -115,7 +117,7 @@ export default function App(){
    }catch(e){setMessage('Synchronization stopped. Remaining observations stay queued: '+e.message)}
    finally{setBusy(false)}
  }
- if(localMode)return <SafeAreaView style={styles.root}><StatusBar style="dark"/><ScrollView contentContainerStyle={styles.content}><LocalCollectionScreen onClose={()=>setLocalMode(false)}/></ScrollView></SafeAreaView>;
+ if(localMode)return <SafeAreaView style={styles.root}><StatusBar style="dark"/><ScrollView contentContainerStyle={styles.content}>{legacyMode?<LocalCollectionScreen onClose={()=>setLegacyMode(false)}/>:<StewardshipScreen onClose={()=>setLocalMode(false)} onLegacy={()=>setLegacyMode(true)}/>}</ScrollView></SafeAreaView>;
  if(scanning)return <SafeAreaView style={styles.root}><CameraView style={{flex:1}} barcodeScannerSettings={{barcodeTypes:['qr','code128','code39','ean13','ean8','upc_a','upc_e']}} onBarcodeScanned={({data})=>{if(scanLock.current)return;scanLock.current=true;setScanning(false);const value=String(data).trim();if(!/^[A-Za-z0-9._-]{1,128}$/.test(value)){Alert.alert('Unsupported label','Enter the collection identifier manually.');return}setObjectId(value);setMessage('Label captured. Confirm the object against the collection record.')}}/><Button title="Cancel scanning" onPress={()=>setScanning(false)}/></SafeAreaView>;
  return <SafeAreaView style={styles.root}><StatusBar style="light"/><ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
    <View style={styles.header}><Text style={styles.heading}>DIR-CSAF</Text><Text style={styles.subtitle}>COLLECTIONS STEWARDSHIP</Text><Text style={styles.headerSmall}>Field inspections</Text></View>
