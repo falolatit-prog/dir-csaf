@@ -7,21 +7,24 @@ export const MODEL_KEY='Xenova/dinov2-small@c2bb04a51fab207c420665f1946016107bff
 const SHA='3afdc8bc63b50558d6e5770f5b799bb82455c2311183a2de43803f343a29d917';
 const URL='https://huggingface.co/Xenova/dinov2-small/resolve/c2bb04a51fab207c420665f1946016107bffc701/onnx/model_quantized.onnx';
 const modelPath=()=>FS.documentDirectory+'dircsaf-dinov2-q8.onnx';
-let sessionPromise=null;
+let sessionPromise=null,preparePromise=null,inferenceQueue=Promise.resolve();
 export async function fileHash(uri){const data=await new File(uri).bytes();return Array.from(new Uint8Array(await Crypto.digest(Crypto.CryptoDigestAlgorithm.SHA256,data)),x=>x.toString(16).padStart(2,'0')).join('')}
-export async function prepareModel(){
+async function downloadModel(){
  const path=modelPath(),tmp=path+'.part';
  if((await FS.getInfoAsync(path)).exists&&await fileHash(path)===SHA)return path;
  await FS.deleteAsync(path,{idempotent:true});await FS.deleteAsync(tmp,{idempotent:true});
  try{const result=await FS.downloadAsync(URL,tmp);if(result.status!==200||await fileHash(tmp)!==SHA)throw Error('Model integrity verification failed');await FS.moveAsync({from:tmp,to:path});return path}finally{await FS.deleteAsync(tmp,{idempotent:true})}
 }
+export function prepareModel(){if(!preparePromise)preparePromise=downloadModel().catch(e=>{preparePromise=null;throw e});return preparePromise}
 async function session(){
- if(!sessionPromise)sessionPromise=(async()=>{const path=modelPath();if(!(await FS.getInfoAsync(path)).exists||await fileHash(path)!==SHA)throw Error('Download the verified model first');const ort=require('onnxruntime-react-native');const model=await ort.InferenceSession.create(path,{executionProviders:['cpu']});if(!model.inputNames.includes('pixel_values')||!model.outputNames.includes('last_hidden_state'))throw Error('Unexpected ONNX input/output');return {ort,model}})().catch(e=>{sessionPromise=null;throw e});
+ if(!sessionPromise)sessionPromise=(async()=>{const path=await prepareModel();const ort=require('onnxruntime-react-native');const model=await ort.InferenceSession.create(path,{executionProviders:['cpu']});if(!model.inputNames.includes('pixel_values')||!model.outputNames.includes('last_hidden_state'))throw Error('Unexpected ONNX input/output');return {ort,model}})().catch(e=>{sessionPromise=null;throw e});
  return sessionPromise
 }
-export async function embed(uri){
+async function runEmbedding(uri){
  const {ort,model}=await session();
  const pixels=jpeg.decode(await new File(uri).bytes(),{useTArray:true,maxResolutionInMP:24,maxMemoryUsageInMB:200});
  const output=await model.run({pixel_values:new ort.Tensor('float32',tensorFromRGBA(pixels),[1,3,224,224])});
  return validatedTokens(output.last_hidden_state)
 }
+
+export function embed(uri){const job=inferenceQueue.then(()=>runEmbedding(uri));inferenceQueue=job.catch(()=>{});return job}

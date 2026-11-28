@@ -21,7 +21,7 @@ const server=http.createServer(async(req,res)=>{
    try{await publicImage(req,res)}catch{if(!res.headersSent)res.writeHead(502);res.end()}
    return;
  }
- const name=pathname==='/'?'demo.html':pathname.slice(1);
+ const name=pathname==='/'?'home.html':pathname.slice(1);
  if(!allowed.has(name)){res.writeHead(404);return res.end('Not found')}
  const file=path.join(root,name);
  res.setHeader('Content-Type',types[path.extname(name)]||'application/octet-stream');
