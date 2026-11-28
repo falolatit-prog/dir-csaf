@@ -4,6 +4,7 @@ module.exports=async function handler(req,res){
  res.setHeader('X-Content-Type-Options','nosniff');
  const path=(Array.isArray(req.query.path)?req.query.path:[req.query.path||'']).join('/');
  const individual=process.env.DIRCSAF_AUTH_MODE==='individual';
+ if(req.method==='GET'&&path==='access-status')return res.status(200).json({institutionalAccessConfigured:Boolean(individual&&process.env.DIRCSAF_BACKEND_URL)});
  if(!allowed(req.method,path))return res.status(404).json({error:'Route unavailable'});
  if(individual ? !/^Bearer [A-Za-z0-9_-]{24,512}$/.test(req.headers.authorization||'') : !authorize(req.headers.authorization,process.env.DIRCSAF_DASHBOARD_TOKEN))
    return res.status(401).json({error:'Dashboard authorization required'});
