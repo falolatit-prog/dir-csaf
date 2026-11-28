@@ -67,6 +67,11 @@ def upload_photo(db,p,actor):
     return {"id":eid,"object_id":oid,"reference":"photo:"+eid,"original_sha256":digest,
             "stored_sha256":hashlib.sha256(clean).hexdigest(),"status":"received_not_authenticated"}
 
+def photo_content(db,pid):
+    row=db.execute("SELECT id,object_id,image,actor,created_at FROM photos WHERE id=?",(pid,)).fetchone()
+    if row is None: raise LookupError("photo not found")
+    return {"id":row["id"],"object_id":row["object_id"],"image_base64":base64.b64encode(row["image"]).decode(),"mime":"image/jpeg","stored_sha256":hashlib.sha256(row["image"]).hexdigest()}
+
 def catalog(db):
     # One bounded thumbnail per object; no original bytes in the list.
     return [dict(r) for r in db.execute("""SELECT o.*,
@@ -109,7 +114,10 @@ def train(db,p,actor):
     if not isinstance(examples,list) or not 4<=len(examples)<=200:
         raise ValueError("4 to 200 labeled examples required")
     if kind=="risk":
+        horizon=p.get("horizon_days")
+        if type(horizon) is not int or not 1<=horizon<=3650: raise ValueError("risk horizon_days must be 1 to 3650")
         model=train_risk_model(examples)
+        model["horizon_days"]=horizon
     elif kind in ("recognition","condition_change"):
         rows=[]; seen=set()
         for e in examples:
@@ -126,7 +134,7 @@ def train(db,p,actor):
                 key=tuple(sorted((a,b))); x=delta(features(db,a),features(db,b))
             if key in seen: raise ValueError("duplicate example")
             seen.add(key); rows.append((label,x))
-        model={"centroids":fit_centroids(rows),"training_count":len(rows)}
+        model={"centroids":fit_centroids(rows),"training_count":len(rows),"training_photo_ids":sorted({pid for key in seen for pid in ((key,) if isinstance(key,str) else key)})}
     else: raise ValueError("unknown model kind")
     mid=str(uuid.uuid4())
     with db:
@@ -151,6 +159,7 @@ def predict(db,p,actor):
                 "limitation":"Lighting, camera angle and background can resemble condition change."}
     else:
         result=predict_risk(model,p["features"])
+        result["horizon_days"]=model.get("horizon_days")
     result.update({"model_id":row["id"],"kind":kind,"validation_status":"not_validated",
                    "decision":"human_review_required"})
     with db: audit(db,"model_inference",row["id"],actor,{"kind":kind,"result":result})
@@ -170,5 +179,63 @@ def record_environment(db,p,actor):
         audit(db,"environment_recorded",eid,actor,{"location":location})
     return {"id":eid}
 
+def set_environment_limits(db,p,actor):
+    location=text(p["location"],"location")
+    vals=[float(p[k]) for k in ("min_temperature","max_temperature","min_humidity","max_humidity")]
+    if not all(math.isfinite(x) for x in vals) or not -80<=vals[0]<vals[1]<=100 or not 0<=vals[2]<vals[3]<=100:
+        raise ValueError("invalid environmental limits")
+    with db:
+        db.execute("INSERT OR REPLACE INTO environment_limits VALUES(?,?,?,?,?,?,?)",(location,*vals,actor,now()))
+        audit(db,"environment_limits_configured",location,actor,{"limits":vals})
+    return {"location":location,"limits":vals}
+
 def environment(db):
-    return [dict(r) for r in db.execute("SELECT * FROM environment ORDER BY measured_at DESC LIMIT 100")]
+    rows=db.execute("""SELECT e.*,l.min_temperature,l.max_temperature,l.min_humidity,l.max_humidity
+        FROM environment e LEFT JOIN environment_limits l ON e.location=l.location
+        ORDER BY measured_at DESC LIMIT 100""")
+    out=[]
+    for row in rows:
+        r=dict(row)
+        r["status"]="limits_not_configured" if r["min_temperature"] is None else (
+            "outside_configured_range" if not r["min_temperature"]<=r["temperature"]<=r["max_temperature"] or not r["min_humidity"]<=r["humidity"]<=r["max_humidity"] else "within_configured_range")
+        out.append(r)
+    return out
+
+def evaluate(db,p,actor):
+    row=db.execute("SELECT * FROM fitted_models WHERE id=?",(p["model_id"],)).fetchone()
+    if not row: raise LookupError("model not found")
+    examples=p["examples"]
+    source=text(p["source"],"evaluation label provenance",1000)
+    if not isinstance(examples,list) or not 2<=len(examples)<=200: raise ValueError("2 to 200 labeled examples required")
+    model=json.loads(row["model"]); kind=row["kind"]; truth=[]; predictions=[]; seen=set()
+    for e in examples:
+        label=e["label"]
+        if kind=="recognition":
+            pid=e["photo_id"]; ids=[pid]
+            obj=db.execute("SELECT object_id FROM photos WHERE id=?",(pid,)).fetchone()
+            if obj is None or obj[0]!=label: raise ValueError("evaluation label mismatch")
+            if label not in model["centroids"]: raise ValueError("label outside fitted classes")
+            pred=classify(model["centroids"],features(db,pid))[0]["label"]
+        elif kind=="condition_change":
+            ids=[e["before"],e["after"]]
+            if ids[0]==ids[1] or label not in ("changed","unchanged"): raise ValueError("invalid pair")
+            if len(db.execute("SELECT DISTINCT object_id FROM photos WHERE id IN (?,?)",ids).fetchall())!=1: raise ValueError("different objects")
+            pred=classify(model["centroids"],delta(features(db,ids[0]),features(db,ids[1])))[0]["label"]
+        else:
+            if type(label) is not int or label not in (0,1): raise ValueError("binary label required")
+            ids=[hashlib.sha256(json.dumps(e["features"],sort_keys=True).encode()).hexdigest()]
+            pred=int(predict_risk(model,e["features"])["score"]>=0.5)
+        if kind!="risk" and set(ids)&set(model.get("training_photo_ids",[])): raise ValueError("training photos cannot be reused for evaluation")
+        key=tuple(sorted(ids))
+        if key in seen: raise ValueError("duplicate evaluation example")
+        seen.add(key); truth.append(label); predictions.append(pred)
+    if len(set(truth))<2: raise ValueError("evaluation needs at least two outcome classes")
+    correct=sum(a==b for a,b in zip(truth,predictions))
+    confusion={}
+    for a,b in zip(truth,predictions):
+        key=str(a)+" -> "+str(b);confusion[key]=confusion.get(key,0)+1
+    result={"model_id":row["id"],"kind":kind,"n":len(truth),"correct":correct,"accuracy":correct/len(truth),
+            "confusion":confusion,"source":source,"status":"user_supplied_evaluation_not_independently_validated",
+            "limitation":"Dataset representativeness and label independence are not established; risk inputs require external partition verification."}
+    with db: audit(db,"model_evaluation",row["id"],actor,result)
+    return result
