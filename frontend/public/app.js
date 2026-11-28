@@ -94,21 +94,36 @@ $('public-assess').onclick=()=>{if(!publicRecords.length)return;
 };
 let queryFile=null,previewURL=null;
 $('query-photo').onchange=e=>{queryFile=e.target.files[0]||null;if(previewURL)URL.revokeObjectURL(previewURL);$('query-preview').replaceChildren();$('visual-results').replaceChildren();if(queryFile){previewURL=URL.createObjectURL(queryFile);const img=node('img','query-preview');img.src=previewURL;img.alt='Uploaded photograph';$('query-preview').append(img)}};
-async function imageFeatures(blob){
- const bitmap=await createImageBitmap(blob);try{
- const canvas=document.createElement('canvas');canvas.width=16;canvas.height=16;const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.fillStyle='#fff';ctx.fillRect(0,0,16,16);const scale=Math.min(16/bitmap.width,16/bitmap.height);ctx.drawImage(bitmap,(16-bitmap.width*scale)/2,(16-bitmap.height*scale)/2,bitmap.width*scale,bitmap.height*scale);
- const rgba=ctx.getImageData(0,0,16,16).data,spatial=[],hist=Array(24).fill(0);for(let i=0;i<rgba.length;i+=4){for(let c=0;c<3;c++){const v=rgba[i+c];spatial.push(v/255);hist[c*8+Math.min(7,Math.floor(v/32))]+=1/256}}
- return {spatial,hist}
- }finally{bitmap.close()}
-}
-function visualDistance(a,b){const pixel=a.spatial.reduce((n,x,i)=>n+(x-b.spatial[i])**2,0)/a.spatial.length;const color=a.hist.reduce((n,x,i)=>n+Math.abs(x-b.hist[i]),0)/6;return .6*Math.sqrt(pixel)+.4*color}
-$('visual-match').onclick=async()=>{const button=$('visual-match'),out=$('visual-results');if(!queryFile){out.textContent='Choose a photograph first.';return}if(queryFile.size>10000000||!['image/jpeg','image/png','image/webp'].includes(queryFile.type)){out.textContent='Choose a JPEG, PNG or WebP photograph below 10 MB.';return}
- button.disabled=true;out.textContent='Comparing available reference images…';try{const query=await imageFeatures(queryFile),refs=publicRecords.filter(r=>r.image_url),matches=[];
- for(let i=0;i<refs.length;i+=4){await Promise.all(refs.slice(i,i+4).map(async r=>{try{const response=await fetch('/api/public-image/'+encodeURIComponent(r.id),{signal:AbortSignal.timeout(9500)});if(!response.ok)return;const features=await imageFeatures(await response.blob());matches.push({record:r,distance:visualDistance(query,features)})}catch{}}))}
- matches.sort((a,b)=>a.distance-b.distance);out.replaceChildren(node('p','muted',matches.length+' of '+refs.length+' reference images compared. Color and spatial similarity baseline, not an identity probability.'));
- if(!matches.length){out.append(node('p','','Reference image service unavailable. Try again later.'));return}
- for(const [i,m] of matches.slice(0,5).entries()){const row=node('div','match-result'),detail=node('div');detail.append(node('h3','',(i+1)+'. '+m.record.title),node('p','',m.record.reference||m.record.id),node('p','muted','Visual distance: '+m.distance.toFixed(3)+' (lower is closer)'),sourceLink(m.record.source));row.append(referenceImage(m.record),detail);out.append(row)}
- }catch(e){out.textContent='Unable to read the selected photograph: '+e.message}finally{button.disabled=false}
+let visionBusy=false;
+const refEmbeddings=new Map();
+function validVisionFile(file){return file&&file.size<=10000000&&['image/jpeg','image/png','image/webp'].includes(file.type)}
+function visionProgress(out){return p=>{if(p.status==='progress'&&Number.isFinite(p.progress))out.textContent='Downloading vision model: '+Math.round(p.progress)+'%';}}
+$('visual-match').onclick=async()=>{const button=$('visual-match'),out=$('visual-results'),file=queryFile;
+ if(visionBusy)return;
+ if(!validVisionFile(file)){out.textContent='Choose a JPEG, PNG or WebP photograph below 10 MB.';return}
+ visionBusy=true;button.disabled=true;out.textContent='Loading learned vision model…';
+ try{
+  const query=await LearnedVision.embed(file,visionProgress(out)),refs=publicRecords.filter(r=>r.image_url),indexed=[];
+  for(const [i,r] of refs.entries()){out.textContent='Analyzing reference '+(i+1)+' of '+refs.length+'…';
+   try{if(!refEmbeddings.has(r.id)){const response=await fetch('/api/public-image/'+encodeURIComponent(r.id),{signal:AbortSignal.timeout(9500)});if(!response.ok)continue;const emb=await LearnedVision.embed(await response.blob());refEmbeddings.set(r.id,{global:emb.global});}
+   indexed.push({record:r,embedding:refEmbeddings.get(r.id)})}catch(e){console.warn('Reference unavailable',r.id)}
+  }
+  const matches=LearnedVision.rank(query,indexed);out.replaceChildren(node('p','muted',matches.length+' of '+refs.length+' references analyzed · DINOv2 learned embeddings.'));
+  if(!matches.length){out.append(node('p','','No reference images were available for inference.'));return}
+  for(const [i,m] of matches.slice(0,5).entries()){const row=node('div','match-result'),detail=node('div');detail.append(node('h3','',(i+1)+'. '+m.record.title),node('p','',m.record.reference||m.record.id),node('p','muted','Embedding cosine similarity: '+m.similarity.toFixed(3)),sourceLink(m.record.source));row.append(referenceImage(m.record),detail);out.append(row)}
+  out.append(node('p','muted','Ranked candidates, not an identity probability. Confirm accession and custody evidence.'));
+ }catch(e){out.textContent='Vision model could not complete inference: '+e.message}finally{button.disabled=false;visionBusy=false}
+};
+$('analyze-change').onclick=async()=>{const out=$('change-results'),btn=$('analyze-change'),a=$('change-before').files[0],b=$('change-after').files[0];if(visionBusy)return;
+ if(!validVisionFile(a)||!validVisionFile(b)){out.textContent='Select two JPEG, PNG or WebP photographs below 10 MB each.';return}
+ visionBusy=true;btn.disabled=true;out.textContent='Loading vision model…';
+ try{const before=await LearnedVision.embed(a,visionProgress(out));out.textContent='Analyzing later photograph…';const after=await LearnedVision.embed(b),diff=LearnedVision.changes(before,after);
+ const grid=node('div','comparison-grid'),first=node('canvas'),second=node('canvas');for(const c of [first,second]){c.width=224;c.height=224;c.style.width='100%';c.style.height='auto'}
+ const ab=await createImageBitmap(before.frame),bb=await createImageBitmap(after.frame);first.getContext('2d').drawImage(ab,0,0);second.getContext('2d').drawImage(bb,0,0);ab.close();bb.close();
+ const ctx=second.getContext('2d'),peak=diff.max||1;diff.values.forEach((v,i)=>{ctx.fillStyle='rgba(220,70,10,'+(.7*v/peak)+')';ctx.fillRect((i%16)*14,Math.floor(i/16)*14,14,14)});
+ const left=node('div'),right=node('div');left.append(node('p','','Earlier photograph'),first);right.append(node('p','','Later photograph · relative feature-change overlay'),second);grid.append(left,right);
+ out.replaceChildren(grid,node('p','','Mean patch cosine distance: '+diff.mean.toFixed(3)+' · maximum: '+diff.max.toFixed(3)),node('p','muted','Relative feature differences, not a damage diagnosis. Changes in pose, light and background may dominate; compare matched capture conditions and review highlighted areas.'));
+ }catch(e){out.textContent='Condition analysis unavailable: '+e.message}finally{visionBusy=false;btn.disabled=false}
 };
 for(const id of ['new-object','new-observation','upload-photo','new-action','baseline-check','train-model','run-model','evaluate-model','configure-limits','record-environment'])$(id).classList.add('institutional-only');
 $('export-review-plan').onclick=()=>{if(!publicData)return;const report={scope:'Public collection evidence review only; no institutional cases or current risk findings asserted',generated_at:new Date().toISOString(),records:publicRecords,gaps:publicData.gaps,recommendations:publicData.recommendations,conservation_history:publicData.history};const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));const link=node('a');link.href=url;link.download='dir-csaf-public-evidence-review.json';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)};
