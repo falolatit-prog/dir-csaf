@@ -8,7 +8,7 @@ const STORAGE_KEY='dircsaf.field.queue.v1';
 const SETTINGS_KEY='dircsaf.field.api.v1';
 const CLIENT_KEY='dircsaf.field.client.v1';
 function Button({title,onPress,disabled=false}){return <TouchableOpacity accessibilityRole="button" disabled={disabled} onPress={onPress} style={[styles.button,disabled&&{opacity:0.5}]}><Text style={styles.buttonText}>{title}</Text></TouchableOpacity>}
-function Field({label,value,onChangeText,placeholder,autoCapitalize='sentences'}){return <View style={styles.field}><Text style={styles.label}>{label}</Text><TextInput style={styles.input} value={value} onChangeText={onChangeText} placeholder={placeholder} autoCapitalize={autoCapitalize} /></View>}
+function Field({label,value,onChangeText,placeholder,autoCapitalize='sentences',secure=false,disabled=false}){return <View style={styles.field}><Text style={styles.label}>{label}</Text><TextInput style={styles.input} value={value} onChangeText={onChangeText} placeholder={placeholder} autoCapitalize={autoCapitalize} secureTextEntry={secure} editable={!disabled} autoCorrect={!secure} /></View>}
 export default function App(){
  const [apiUrl,setApiUrl]=useState('');
  const [clientId,setClientId]=useState('');
@@ -38,6 +38,8 @@ export default function App(){
    if(!result.canceled)setPhoto(result.assets[0].uri);
  }
  async function save(){
+   if(busy)return;
+   setBusy(true);
    try{
      const localId='obs-'+Date.now()+'-'+Math.random().toString(36).slice(2);
      const next=add(queue,{local_id:localId,object_id:objectId.trim(),observed_location:location.trim(),
@@ -45,18 +47,18 @@ export default function App(){
        captured_at:new Date().toISOString()});
      await persist(next);setObjectId('');setLocation('');setEvidence('');setPhoto(null);
      setMessage('Observation queued locally. Photo stays on this device and is NOT uploaded.');
-   }catch(e){Alert.alert('Cannot save observation',e.message)}
+   }catch(e){Alert.alert('Cannot save observation',e.message)}finally{setBusy(false)}
  }
  async function sync(){
    if(busy)return;
    if(!clientId){Alert.alert('Device not ready','Wait for device initialization.');return}
    if(!apiUrl.trim()||!token.trim()){Alert.alert('API settings required','Enter the reachable API URL and development access token.');return}
-   if(!/^https?:\/\//i.test(apiUrl.trim())){Alert.alert('Invalid URL','Enter a full http:// or https:// URL.');return}
+   if(!/^https:\/\//i.test(apiUrl.trim())){Alert.alert('Invalid URL','Enter a full HTTPS URL.');return}
    setBusy(true);
    let current=queue;
    try{
      for(const item of pending(current)){
-       const response=await fetch(apiUrl.replace(/\/$/,'')+'/observations/sync',{
+       const response=await fetch(apiUrl.trim().replace(/\/$/,'')+'/observations/sync',{
          method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
          body:JSON.stringify({client_id:clientId,request_id:item.local_id,object_id:item.object_id,observed_location:item.observed_location,
            observer:item.observer,evidence_ref:item.evidence_ref})});
@@ -71,19 +73,19 @@ export default function App(){
    finally{setBusy(false)}
  }
  return <SafeAreaView style={styles.root}><StatusBar style="light"/><ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-   <View style={styles.header}><Text style={styles.heading}>DIR-CSAF</Text><Text style={styles.subtitle}>EVIDENCE | ACCOUNTABILITY | HUMAN REVIEW</Text><Text style={styles.headerSmall}>Field Verification</Text></View>
-   <Text style={styles.notice}>{message}</Text>
+   <View style={styles.header}><Text style={styles.heading}>DIR-CSAF</Text><Text style={styles.subtitle}>COLLECTIONS STEWARDSHIP</Text><Text style={styles.headerSmall}>Field inspections</Text></View>
+   <View style={styles.queueItem}><Text style={styles.queueTitle}>Inspection workspace</Text><Text>{pending(queue).length} pending · {queue.length} total observations</Text></View><Text style={styles.notice}>{message}</Text>
    <Text style={styles.section}>Record physical observation</Text>
    <Field label="Collection object ID" value={objectId} onChangeText={setObjectId} autoCapitalize="characters" placeholder="e.g. OBJ-001"/>
    <Field label="Observed location" value={location} onChangeText={setLocation} placeholder="e.g. Storage Room B"/>
    <Field label="Observer" value={observer} onChangeText={setObserver} placeholder="Staff name or identifier"/>
    <Field label="Evidence reference" value={evidence} onChangeText={setEvidence} placeholder="Independent field note or identifier"/>
-   <Button title="Capture photograph" onPress={capture}/>
+   <Button title="Capture photograph" onPress={capture} disabled={busy}/>
    {photo&&<View><Image source={{uri:photo}} style={styles.preview}/><Text style={styles.hint}>Photograph is local only. It is not transmitted by synchronization.</Text></View>}
-   <Button title="Save observation offline" onPress={save}/>
+   <Button title="Save observation offline" onPress={save} disabled={busy}/>
    <Text style={styles.section}>Synchronization</Text>
-   <Field label="API base URL (reachable from this device)" value={apiUrl} onChangeText={setApiUrl} placeholder="http://192.168.1.10:8765" autoCapitalize="none"/>
-   <Field label="Development bearer token (not stored)" value={token} onChangeText={setToken} placeholder="Enter session token" autoCapitalize="none"/>
+   <Field label="API base URL (reachable from this device)" value={apiUrl} onChangeText={setApiUrl} placeholder="https://your-development-api.example" autoCapitalize="none"/>
+   <Field label="Development bearer token (not stored)" value={token} onChangeText={setToken} placeholder="Enter session token" autoCapitalize="none" secure={true}/>
    <Text style={styles.hint}>The API currently uses development-only authentication. Do not use real collection data or expose the server publicly.</Text>
    <Button title={busy?'Synchronizing...':'Synchronize queued observations'} onPress={sync} disabled={busy}/>
    <Text style={styles.section}>Local observation queue</Text>
@@ -92,14 +94,14 @@ export default function App(){
  </ScrollView></SafeAreaView>
 }
 const styles=StyleSheet.create({
- root:{flex:1,backgroundColor:'#f4f7fb'},content:{paddingBottom:36},header:{backgroundColor:'#245485',padding:24},
+ root:{flex:1,backgroundColor:'#f4f2ed'},content:{paddingBottom:36},header:{backgroundColor:'#345b47',padding:24},
  heading:{color:'white',fontSize:28,fontWeight:'bold'},subtitle:{color:'#e2edfa',fontSize:12,marginTop:6},headerSmall:{color:'white',fontSize:16,marginTop:14},
  notice:{margin:16,padding:14,backgroundColor:'#fff4d9',color:'#60471e',borderRadius:10},
- section:{fontSize:18,fontWeight:'bold',color:'#17324d',marginHorizontal:16,marginTop:20,marginBottom:8},
+ section:{fontSize:18,fontWeight:'bold',color:'#233d32',marginHorizontal:16,marginTop:20,marginBottom:8},
  field:{marginHorizontal:16,marginTop:10},label:{color:'#31485e',fontSize:13,marginBottom:5},
- input:{borderWidth:1,borderColor:'#bdccda',backgroundColor:'white',borderRadius:8,padding:12,fontSize:16},
- button:{marginHorizontal:16,marginTop:14,backgroundColor:'#245485',borderRadius:9,padding:14,alignItems:'center'},
+ input:{borderWidth:1,borderColor:'#c8d0c3',backgroundColor:'white',borderRadius:8,padding:12,fontSize:16},
+ button:{marginHorizontal:16,marginTop:14,backgroundColor:'#345b47',borderRadius:9,padding:14,alignItems:'center'},
  buttonText:{color:'white',fontWeight:'600'},preview:{height:170,margin:16,borderRadius:8},hint:{marginHorizontal:16,color:'#627487',fontSize:12,marginTop:6},
  queueItem:{marginHorizontal:16,marginTop:8,padding:12,backgroundColor:'white',borderRadius:9,borderWidth:1,borderColor:'#e0e8f0'},
- queueTitle:{fontWeight:'600',color:'#17324d'}
+ queueTitle:{fontWeight:'600',color:'#233d32'}
 });
