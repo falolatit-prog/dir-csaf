@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/pages.yml'
       - 'frontend/public/collection.html'
+      - 'frontend/public/automatic-vision.js'
       - 'frontend/public/local-collection.js'
       - 'frontend/public/local-ui.js'
       - 'frontend/public/stewardship-loop.js'
@@ -45,13 +46,16 @@ jobs:
           dest = Path('pages-dist')
           dest.mkdir(exist_ok=True)
           (dest / 'images').mkdir(exist_ok=True)
-          for name in ['styles.css','demo.css','framework-demo.js','learned-vision.js','collection.html','local-collection.js','local-ui.js','stewardship-loop.js','preservation-learning.js']:
+          for name in ['styles.css','demo.css','framework-demo.js','learned-vision.js','collection.html','local-collection.js','local-ui.js','stewardship-loop.js','preservation-learning.js','automatic-vision.js']:
               shutil.copyfile(source/name, dest/name)
           html = (source/'demo.html').read_text()
           for name in ['styles.css','demo.css','learned-vision.js','framework-demo.js','demo-ui.js']:
               html = html.replace('"/'+name+'"','"./'+name+'"')
           html = html.replace('href="/"','href="./"').replace('href="/workspace.html">Collection workspace','href="https://dir-csaf-frontend.vercel.app/workspace.html">Full collection workspace')
           html = html.replace('No account or dedicated backend required.','No account or dedicated backend required. Reference photographs are included in this static site.')
+          html = html.replace('href="./home.html"','href="https://dir-csaf-frontend.vercel.app/home.html"').replace('href="./workspace.html"','href="https://dir-csaf-frontend.vercel.app/workspace.html"')
+          collection = (dest/'collection.html').read_text().replace('href="./home.html"','href="https://dir-csaf-frontend.vercel.app/home.html"').replace('href="./workspace.html"','href="https://dir-csaf-frontend.vercel.app/workspace.html"')
+          (dest/'collection.html').write_text(collection)
           (dest/'index.html').write_text(html)
           (dest/'demo.html').write_text(html)
           js = (source/'demo-ui.js').read_text()
