@@ -3,6 +3,7 @@ import json
 import os
 import hmac
 from pathlib import Path
+from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 from dircsaf import connect, add_object, observe, list_cases, review_case, risk_baseline, audit_events
@@ -56,25 +57,31 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(200, predict_risk(payload["model"],payload["features"]))
         if method == "POST" and path == "/preservation/plan":
             return self.respond(200, rank_preservation_actions(payload["items"],payload["capacity"]))
-        with connect(DB_PATH) as db:
+        with closing(connect(DB_PATH)) as db:
             initialize(db)
             ext.initialize_extensions(db)
             if method=="GET" and path=="/me":
                 return self.respond(200,{"id":actor,"role":role})
             if method=="GET" and path=="/catalog":
                 return self.respond(200,ext.catalog(db))
+            if method=="GET" and path.startswith("/photo-content/"):
+                return self.respond(200,ext.photo_content(db,path.split("/")[2]))
             if method=="GET" and path.startswith("/photos/"):
                 return self.respond(200,ext.photo_list(db,path.split("/")[2]))
             if method=="POST" and path=="/photos":
                 return self.respond(201,ext.upload_photo(db,payload,actor))
             if method=="GET" and path=="/environment":
                 return self.respond(200,ext.environment(db))
+            if method=="POST" and path=="/environment/limits":
+                return self.respond(201,ext.set_environment_limits(db,payload,actor))
             if method=="POST" and path=="/environment":
                 return self.respond(201,ext.record_environment(db,payload,actor))
             if method=="GET" and path=="/ai/models":
                 return self.respond(200,ext.models(db))
             if method=="POST" and path=="/ai/train":
                 return self.respond(201,ext.train(db,payload,actor))
+            if method=="POST" and path=="/ai/evaluate":
+                return self.respond(200,ext.evaluate(db,payload,actor))
             if method=="POST" and path=="/ai/predict":
                 return self.respond(200,ext.predict(db,payload,actor))
             if production:
@@ -151,5 +158,7 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     if os.environ.get("DIRCSAF_MODE")!="production" and len(os.environ.get("DIRCSAF_DEV_TOKEN","")) < 24:
         raise SystemExit("Set DIRCSAF_DEV_TOKEN to a random string of at least 24 characters")
-    print("DIR-CSAF local development API: http://127.0.0.1:8765")
+    if os.environ.get("DIRCSAF_MODE")=="production" and not Path(os.environ.get("DIRCSAF_USERS_FILE","/nonexistent")).is_file():
+        raise SystemExit("Provision the private user registry before starting production mode")
+    print("DIR-CSAF API listening")
     ThreadingHTTPServer((os.environ.get("DIRCSAF_BIND","127.0.0.1"), int(os.environ.get("PORT","8765"))), Handler).serve_forever()
