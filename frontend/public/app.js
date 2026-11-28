@@ -120,11 +120,18 @@ $('analyze-change').onclick=async()=>{const out=$('change-results'),btn=$('analy
  try{const before=await LearnedVision.embed(a,visionProgress(out));out.textContent='Analyzing later photograph…';const after=await LearnedVision.embed(b),diff=LearnedVision.changes(before,after);
  const grid=node('div','comparison-grid'),first=node('canvas'),second=node('canvas');for(const c of [first,second]){c.width=224;c.height=224;c.style.width='100%';c.style.height='auto'}
  const ab=await createImageBitmap(before.frame),bb=await createImageBitmap(after.frame);first.getContext('2d').drawImage(ab,0,0);second.getContext('2d').drawImage(bb,0,0);ab.close();bb.close();
- const ctx=second.getContext('2d'),peak=diff.max||1;diff.values.forEach((v,i)=>{ctx.fillStyle='rgba(220,70,10,'+(.7*v/peak)+')';ctx.fillRect((i%16)*14,Math.floor(i/16)*14,14,14)});
- const left=node('div'),right=node('div');left.append(node('p','','Earlier photograph'),first);right.append(node('p','','Later photograph · relative feature-change overlay'),second);grid.append(left,right);
- out.replaceChildren(grid,node('p','','Mean patch cosine distance: '+diff.mean.toFixed(3)+' · maximum: '+diff.max.toFixed(3)),node('p','muted','Relative feature differences, not a damage diagnosis. Changes in pose, light and background may dominate; compare matched capture conditions and review highlighted areas.'));
+ const ctx=second.getContext('2d');diff.values.forEach((v,i)=>{ctx.fillStyle='rgba(220,70,10,'+(.8*v/2)+')';ctx.fillRect((i%16)*14,Math.floor(i/16)*14,14,14)});
+ const left=node('div'),right=node('div');left.append(node('p','','Earlier photograph'),first);right.append(node('p','','Later photograph · feature-change overlay'),second);grid.append(left,right);
+ out.replaceChildren(grid,node('p','','Mean patch cosine distance: '+diff.mean.toFixed(3)+' · maximum: '+diff.max.toFixed(3)),node('p','muted','Patch feature differences, not a damage diagnosis. Changes in pose, light and background may dominate; compare matched capture conditions and review highlighted areas.'));
  }catch(e){out.textContent='Condition analysis unavailable: '+e.message}finally{visionBusy=false;btn.disabled=false}
 };
+function renderFinding(result){
+ const out=$('institutional-findings');const pre=node('pre','',JSON.stringify(result,null,2));out.replaceChildren(pre);
+}
+$('enroll-reference').onclick=()=>{if(!requireConnection())return;openForm('Enroll reviewed reference',[['photo_id','Stored photo ID'],['evidence_ref','Independent identification evidence reference']],async v=>renderFinding(await api('ai/vision/reference','POST',v)))};
+$('institutional-recognize').onclick=()=>{if(!requireConnection())return;openForm('Identify inspection photograph',[['photo_id','Stored inspection photo ID']],async v=>renderFinding(await api('ai/vision/recognize','POST',v)))};
+$('institutional-change').onclick=()=>{if(!requireConnection())return;openForm('Compare stored inspection photographs',[['before','Earlier photo ID'],['after','Later photo ID']],async v=>renderFinding(await api('ai/vision/change','POST',v)))};
+$('refresh-findings').onclick=async()=>{if(!requireConnection())return;try{renderFinding(await api('ai/vision/findings'))}catch(e){$('institutional-findings').textContent=e.message}};
 for(const id of ['new-object','new-observation','upload-photo','new-action','baseline-check','train-model','run-model','evaluate-model','configure-limits','record-environment'])$(id).classList.add('institutional-only');
 $('export-review-plan').onclick=()=>{if(!publicData)return;const report={scope:'Public collection evidence review only; no institutional cases or current risk findings asserted',generated_at:new Date().toISOString(),records:publicRecords,gaps:publicData.gaps,recommendations:publicData.recommendations,conservation_history:publicData.history};const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));const link=node('a');link.href=url;link.download='dir-csaf-public-evidence-review.json';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)};
 setPublic();setView('overview');loadPublic();checkAccess();
