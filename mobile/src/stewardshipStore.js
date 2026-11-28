@@ -21,3 +21,20 @@ export async function importLegacy(){
   await save({id:o.id,title:o.title,material:o.material,location:o.location,condition:o.condition,operator:o.operator,tags:String(o.tags||'').split(',').map(x=>x.trim()).filter(Boolean),photos,inspections,version:1,created_at:o.created_at,legacy_import:true});count++
  }return count
 }
+
+const DEFAULT_WORKSPACE={id:'personal',institution:'My institution',collection:'General collection'};
+export async function workspaces(){
+ const d=await db(),row=await d.getFirstAsync("SELECT value FROM stewardship_meta WHERE key='workspaces'");
+ return row?JSON.parse(row.value):[DEFAULT_WORKSPACE]
+}
+export async function addWorkspace(institution,collection){
+ institution=String(institution||'').trim();collection=String(collection||'').trim();
+ if(!institution||!collection||institution.length>150||collection.length>150)throw Error('Enter an institution and collection name (maximum 150 characters each).');
+ const items=await workspaces();
+ if(items.some(x=>x.institution.toLowerCase()===institution.toLowerCase()&&x.collection.toLowerCase()===collection.toLowerCase()))throw Error('This institution and collection already exist.');
+ const item={id:Crypto.randomUUID(),institution,collection};
+ const d=await db();await d.runAsync("INSERT INTO stewardship_meta(key,value) VALUES('workspaces',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",JSON.stringify([...items,item]));
+ return item
+}
+export async function activeWorkspace(){const d=await db(),row=await d.getFirstAsync("SELECT value FROM stewardship_meta WHERE key='active_workspace'");return row?.value||'personal'}
+export async function selectWorkspace(id){if(!(await workspaces()).some(x=>x.id===id))throw Error('Unknown collection');const d=await db();await d.runAsync("INSERT INTO stewardship_meta(key,value) VALUES('active_workspace',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",id)}
