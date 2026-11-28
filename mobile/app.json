@@ -16,7 +16,8 @@
       "permissions": [
         "CAMERA"
       ],
-      "package": "org.dircsaf.fieldverification"
+      "package": "org.dircsaf.fieldverification",
+      "versionCode": 1
     },
     "plugins": [
       [
@@ -24,6 +25,13 @@
         {
           "cameraPermission": "Allow DIR-CSAF to capture collection photographs.",
           "photosPermission": "Allow DIR-CSAF to select collection photographs."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow DIR-CSAF to scan collection labels.",
+          "recordAudioAndroid": false
         }
       ]
     ]
