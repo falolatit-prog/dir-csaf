@@ -25,6 +25,8 @@ export default function App(){
  const [observer,setObserver]=useState('');
  const [evidence,setEvidence]=useState('');
  const [photo,setPhoto]=useState(null);
+ const [condition,setCondition]=useState('unknown');
+ const [notes,setNotes]=useState('');
  const [queue,setQueue]=useState([]);
  const [busy,setBusy]=useState(false);
  const [message,setMessage]=useState('Field observations are not identity confirmations.');
@@ -60,9 +62,9 @@ export default function App(){
    try{
      const localId='obs-'+Date.now()+'-'+Math.random().toString(36).slice(2);
      const next=add(queue,{local_id:localId,object_id:objectId.trim(),observed_location:location.trim(),
-       observer:observer.trim(),evidence_ref:evidence.trim(),photo_uri:photo,
+       observer:observer.trim(),evidence_ref:evidence.trim(),photo_uri:photo,condition,notes:notes.trim(),
        captured_at:new Date().toISOString()});
-     await persist(next);setObjectId('');setLocation('');setEvidence('');setPhoto(null);
+     await persist(next);setObjectId('');setLocation('');setEvidence('');setPhoto(null);setCondition('unknown');setNotes('');
      setMessage('Observation queued locally. Photo will be uploaded when synchronized.');
    }catch(e){Alert.alert('Cannot save observation',e.message)}finally{setBusy(false)}
  }
@@ -75,7 +77,7 @@ export default function App(){
    let current=queue;
    try{
      for(const item of pending(current)){
-       let evidenceRef=item.evidence_ref;
+       let evidenceRef=item.evidence_ref,photoId=null;
        if(item.photo_uri){
          const image_base64=await FileSystem.readAsStringAsync(item.photo_uri,{encoding:FileSystem.EncodingType.Base64});
          if(image_base64.length>850000)throw Error('Photograph exceeds the upload limit');
@@ -84,12 +86,12 @@ export default function App(){
            body:JSON.stringify({object_id:item.object_id,image_base64})});
          const receipt=await upload.json();
          if(!upload.ok)throw Error(receipt.error||'Photo upload failed');
-         evidenceRef=evidenceRef+' | '+receipt.reference;
+         evidenceRef=evidenceRef+' | '+receipt.reference;photoId=receipt.id;
        }
        const response=await fetch(apiUrl.trim().replace(/\/$/,'')+'/observations/sync',{
          method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
          body:JSON.stringify({client_id:clientId,request_id:item.local_id,object_id:item.object_id,observed_location:item.observed_location,
-           observer:item.observer,evidence_ref:evidenceRef})});
+           observer:item.observer,evidence_ref:evidenceRef,...(item.condition?{condition:item.condition,notes:item.notes||'',photo_id:photoId}:photoId?{condition:'unknown',notes:'',photo_id:photoId}:{})})});
        const result=await response.json();
        if(!response.ok)throw new Error(result.error||'HTTP '+response.status);
        current=markSynced(current,item.local_id,result);
@@ -110,6 +112,8 @@ export default function App(){
    <Field label="Observed location" value={location} onChangeText={setLocation} placeholder="e.g. Storage Room B"/>
    <Field label="Observer" value={observer} onChangeText={setObserver} placeholder="Staff name or identifier"/>
    <Field label="Evidence reference" value={evidence} onChangeText={setEvidence} placeholder="Independent field note or identifier"/>
+   <Text style={styles.section}>Observed condition</Text><View style={{flexDirection:"row",flexWrap:"wrap",marginHorizontal:16,gap:6}}>{["unknown","good","fair","poor","critical"].map(c=><TouchableOpacity key={c} onPress={()=>setCondition(c)} style={{padding:10,borderRadius:5,borderWidth:1,borderColor:"#78936e",backgroundColor:c===condition?"#345b47":"white"}}><Text style={{color:c===condition?"white":"#233d32"}}>{c}</Text></TouchableOpacity>)}</View>
+   <Field label="Inspection notes" value={notes} onChangeText={setNotes} placeholder="Describe observed changes or handling concerns"/>
    <Button title="Capture photograph" onPress={capture} disabled={busy}/>
    {photo&&<View><Image source={{uri:photo}} style={styles.preview}/><Text style={styles.hint}>Photograph saved to app storage. It will upload over HTTPS during synchronization.</Text></View>}
    <Button title="Save observation offline" onPress={save} disabled={busy}/>
