@@ -27,6 +27,8 @@ def permitted(role,method,path):
     if role=="admin": return True
     if role=="reader": return False
     if path in ("/ai/train","/ai/evaluate","/environment/limits"): return False
+    if path=="/ai/movement/record": return role=="reviewer"
+    if path=="/ai/movement/reconcile": return role in ("field","reviewer")
     if path=="/ai/preservation/fit": return False
     if path=="/ai/preservation/outcome": return role=="reviewer"
     if path in ("/ai/preservation/snapshot","/ai/preservation/predict"): return role in ("field","reviewer")
