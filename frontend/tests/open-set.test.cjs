@@ -1,0 +1,16 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const v=require('../public/learned-vision.js');
+const demo=require('../public/framework-demo.js');
+const sample=(id,kind,top,margin,correct)=>({id,kind,top,margin,correct});
+const scores=[sample('A','known',.95,.25,true),sample('B','known',.92,.2,true),sample('C','known',.9,.2,true),sample('A','withheld',.7,.1,false),sample('B','withheld',.75,.1,false),sample('C','withheld',.8,.1,false)];
+const ranking=(a,b)=>[{id:'A',similarity:a},{id:'B',similarity:b}];
+test('calibration and evaluation object identifiers are disjoint',()=>{const s=v.calibrationSplit(['F','C','E','D','A','B','A']);assert.deepEqual(s.calibration,['A','C','E']);assert.deepEqual(s.evaluation,['B','D','F']);});
+test('low similarity rejects instead of assigning nearest object',()=>{const gate=v.fitRejector(scores);assert.equal(gate.status,'exploratory');assert.ok(Math.abs(gate.threshold-.82)<1e-9);const r=v.decide(ranking(.5,.4),gate);assert.equal(r.status,'no_reliable_match');assert.equal(r.candidate,null)});
+test('ambiguous high scores abstain',()=>{const r=v.decide(ranking(.94,.93),v.fitRejector(scores));assert.equal(r.status,'ambiguous_match');assert.equal(r.candidate,null)});
+test('screened candidate is not verified identity',()=>{const r=v.decide(ranking(.94,.7),v.fitRejector(scores));assert.equal(r.status,'candidate_for_review');assert.equal(r.candidate,'A')});
+test('insufficient calibration and overlapping scores fail closed',()=>{assert.equal(v.decide(ranking(.99,.5),v.fitRejector([])).candidate,null);const overlapping=scores.map(x=>x.kind==='withheld'?{...x,top:.99}:x);assert.equal(v.fitRejector(overlapping).status,'no_separating_operating_point');assert.equal(v.decide(ranking(1,.1),v.fitRejector(overlapping)).candidate,null)});
+test('empty or one-image gallery cannot screen a match',()=>{assert.equal(v.decide([],v.fitRejector(scores)).status,'insufficient_reference_evidence');assert.equal(v.decide([{id:'A',similarity:1}],v.fitRejector(scores)).candidate,null)});
+test('bad or unordered scores are rejected',()=>{assert.throws(()=>v.decide(ranking(.4,.9),v.fitRejector(scores)));assert.throws(()=>v.decide(ranking(NaN,.5),v.fitRejector(scores)))});
+test('open-set counts distinguish wrong accept, unknown accept and abstention',()=>{const rows=[{kind:'known',expected:'A',decision:{status:'candidate_for_review',candidate:'A'}},{kind:'known',expected:'B',decision:{status:'candidate_for_review',candidate:'A'}},{kind:'known',expected:'A',decision:{status:'ambiguous_match',candidate:null}},{kind:'withheld',decision:{status:'no_reliable_match',candidate:null}},{kind:'withheld',decision:{status:'candidate_for_review',candidate:'B'}}];assert.deepEqual(v.evaluateOpenSet(rows),{known_count:3,unknown_count:2,correct_accepted:1,wrong_accepted:1,known_rejected:1,unknown_accepted:1,unknown_rejected:1})});
+test('rejected nearest neighbor does not enter reconciliation as a candidate',()=>{const e=demo.controlledRecord({id:'A',source:'source'},'consistent');const r=demo.reconcile(e.catalog,e.movement,e.inspection,[{id:'B'}],{status:'no_reliable_match',candidate:null});assert.equal(r.status,'review_required');assert.equal(r.findings[0].kind,'visual_evidence_insufficient');assert.equal(r.recognition.length,0);assert.equal(r.object_id,'A')});

@@ -21,6 +21,43 @@ function changes(a,b){
  return {values,grid:GRID,mean:values.reduce((s,v)=>s+v,0)/values.length,max:Math.max(...values),globalSimilarity:cosine(a.global,b.global)}
 }
 function rank(query,refs){return refs.map(r=>({record:r.record,similarity:cosine(query.global,r.embedding.global)})).sort((a,b)=>b.similarity-a.similarity||a.record.id.localeCompare(b.record.id))}
+// Gallery-specific, exploratory operating point. Never present as a calibrated probability.
+const OPEN_SET_POLICY='gallery_holdout_v1', BUFFER=0.02, MIN_MARGIN=0.02;
+function calibrationSplit(ids){
+ const ordered=[...new Set(ids)].sort();
+ return {calibration:ordered.filter((_,i)=>i%2===0),evaluation:ordered.filter((_,i)=>i%2===1)}
+}
+function fitRejector(samples){
+ const known=samples.filter(x=>x.kind==='known'),unknown=samples.filter(x=>x.kind==='withheld');
+ if(known.length<3||unknown.length<3||new Set(known.map(x=>x.id)).size<3||new Set(unknown.map(x=>x.id)).size<3)return {status:'insufficient_calibration',policy:OPEN_SET_POLICY};
+ if([...known,...unknown].some(x=>!Number.isFinite(x.top)||!Number.isFinite(x.margin)||x.top< -1||x.top>1||x.margin<0||x.margin>2))throw Error('Invalid calibration scores');
+ const threshold=Math.max(...unknown.map(x=>x.top))+BUFFER;
+ const candidate={status:'exploratory',policy:OPEN_SET_POLICY,threshold,min_margin:MIN_MARGIN,buffer:BUFFER,calibration_objects:[...new Set(known.map(x=>x.id))].sort(),samples};
+ const admitted=known.filter(x=>x.correct&&x.top>=threshold&&x.margin>=MIN_MARGIN).length;
+ if(threshold>1||!admitted)candidate.status='no_separating_operating_point';
+ return {...candidate,known_admitted:admitted,known_total:known.length,unknown_total:unknown.length}
+}
+function summaryOf(ranked){
+ if(!Array.isArray(ranked)||ranked.length<2)return null;
+ const scores=ranked.map(x=>x.similarity);
+ if(scores.some(x=>!Number.isFinite(x)||x< -1||x>1)||scores.some((x,i)=>i&&x>scores[i-1]))throw Error('Invalid ranked similarity scores');
+ return {top:scores[0],margin:scores[0]-scores[1]}
+}
+function decide(ranked,gate){
+ const stats=summaryOf(ranked);
+ if(!stats)return {status:'insufficient_reference_evidence',candidate:null,reason:'At least two reference images are required.'};
+ if(gate?.status!=='exploratory')return {...stats,status:'insufficient_match_evidence',candidate:null,reason:'No usable gallery-specific rejection calibration.'};
+ if(stats.top<gate.threshold)return {...stats,status:'no_reliable_match',candidate:null,reason:'Best similarity is below the exploratory rejection cutoff.'};
+ if(stats.margin<gate.min_margin)return {...stats,status:'ambiguous_match',candidate:null,reason:'The two closest references are too similar to distinguish.'};
+ return {...stats,status:'candidate_for_review',candidate:ranked[0].id,reason:'Passed the exploratory screening gate; independent verification is required.'}
+}
+function evaluateOpenSet(rows){
+ const known=rows.filter(r=>r.kind==='known'),unknown=rows.filter(r=>r.kind==='withheld');
+ const accepted=r=>r.decision.status==='candidate_for_review';
+ return {known_count:known.length,unknown_count:unknown.length,correct_accepted:known.filter(r=>accepted(r)&&r.decision.candidate===r.expected).length,
+ wrong_accepted:known.filter(r=>accepted(r)&&r.decision.candidate!==r.expected).length,
+ known_rejected:known.filter(r=>!accepted(r)).length,unknown_accepted:unknown.filter(accepted).length,unknown_rejected:unknown.filter(r=>!accepted(r)).length}
+}
 async function getPipeline(onProgress){
  if(!pipelinePromise)pipelinePromise=(async()=>{
   const lib=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2');
@@ -44,6 +81,6 @@ async function embed(blob,onProgress){
   try{const tensor=await model(url,{pooling:'none',normalize:false});const display=document.createElement('canvas');display.width=SIDE;display.height=SIDE;display.getContext('2d').drawImage(canvas,14,14,196,196,0,0,224,224);const crop=await new Promise((resolve,reject)=>display.toBlob(b=>b?resolve(b):reject(Error('Image conversion failed')),'image/png'));return {...tokens(tensor),frame:crop}}finally{URL.revokeObjectURL(url)}
  }finally{bitmap.close()}
 }
-const api={MODEL,REVISION,VERSION,cosine,tokens,changes,rank,embed};
+const api={MODEL,REVISION,VERSION,cosine,tokens,changes,rank,embed,calibrationSplit,fitRejector,summaryOf,decide,evaluateOpenSet};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.LearnedVision=api;
 })(typeof window!=='undefined'?window:globalThis);

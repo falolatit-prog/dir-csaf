@@ -1,7 +1,7 @@
 /* Framework demonstration: explicit controlled evidence, learned results, reproducible export. */
 (function(root){
 const normalize=s=>String(s??'').trim().toLowerCase();
-function reconcile(catalog,movement,inspection,recognition){
+function reconcile(catalog,movement,inspection,recognition,visualDecision){
  if(!catalog?.id)throw Error('Catalog identifier required');
  for(const e of [movement,inspection])if(e&&(!e.object_id||!e.evidence_ref))throw Error('Each observation needs an identifier and evidence reference');
  const findings=[];
@@ -11,9 +11,11 @@ function reconcile(catalog,movement,inspection,recognition){
  if(movement&&movement.object_id===catalog.id&&catalog.expected_location&&movement.to_location&&normalize(movement.to_location)!==normalize(catalog.expected_location))add('catalog_movement_conflict',[catalog.id,movement.evidence_ref],'Recorded destinations disagree.');
  if(inspection&&inspection.object_id===catalog.id&&catalog.expected_location&&inspection.location&&normalize(inspection.location)!==normalize(catalog.expected_location))add('catalog_inspection_conflict',[catalog.id,inspection.evidence_ref],'Observed location differs from catalog.');
  if(movement&&inspection&&movement.object_id===catalog.id&&inspection.object_id===catalog.id&&movement.to_location&&inspection.location&&normalize(movement.to_location)!==normalize(inspection.location))add('movement_inspection_conflict',[movement.evidence_ref,inspection.evidence_ref],'Movement destination differs from inspection.');
+ if(visualDecision&&visualDecision.status!=='candidate_for_review')add('visual_evidence_insufficient',[catalog.id],'Image search did not establish a candidate; acquire independent identity evidence.');
+ if(visualDecision&&visualDecision.status!=='candidate_for_review')recognition=[];
  if(recognition?.length&&recognition[0].id!==catalog.id)add('visual_candidate_disagreement',[catalog.id,recognition[0].id],'Top learned visual candidate differs from recorded identifier; review, not proof of misidentification.');
  const complete=Boolean(catalog.expected_location&&movement?.to_location&&inspection?.location);
- return {object_id:catalog.id,status:findings.length?'review_required':complete?'records_consistent_unverified':'insufficient_evidence',findings,recognition:recognition||[],decision:'human_review'};
+ return {object_id:catalog.id,status:findings.length?'review_required':complete?'records_consistent_unverified':'insufficient_evidence',findings,recognition:recognition||[],visual_screening:visualDecision||null,decision:'human_review'};
 }
 function plan({object,condition,environment,change,accountability,source}){
  const actions=[];
