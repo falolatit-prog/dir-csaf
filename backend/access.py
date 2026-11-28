@@ -27,6 +27,8 @@ def permitted(role,method,path):
     if role=="admin": return True
     if role=="reader": return False
     if path in ("/ai/train","/ai/evaluate","/environment/limits"): return False
+    if path=="/ai/vision/reference": return role=="reviewer"
+    if path in ("/ai/vision/recognize","/ai/vision/change"): return role in ("field","reviewer")
     if path in ("/photos","/observations","/observations/sync","/environment","/ai/predict","/evidence"): return True
     if role=="reviewer":
         return path=="/actions" or path.endswith("/review") or path.endswith("/transition")
