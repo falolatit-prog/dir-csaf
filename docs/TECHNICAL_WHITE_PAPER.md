@@ -4,7 +4,7 @@
 
 ## Abstract
 
-DIR-CSAF integrates computer vision, collection records, environmental observations, and longitudinal condition assessments into an evidence-linked stewardship workflow for museums and archives. Its purpose is to improve inventory accountability, support preservation planning and safeguard cultural heritage through earlier detection of discrepancies, transparent prioritization, documented intervention and independent follow-up. The implementation includes a static browser workspace, an offline-first React Native application with SQLite, and an optional institutional Python API. DINOv2 representations support image retrieval and spatial feature-change analysis; a regularized logistic model evaluates later recorded condition worsening against condition-only and prevalence baselines. The current evidence establishes selected engineering behavior on controlled fixtures. External damage-region, authentic longitudinal and institution-level comparative results remain unavailable. The framework does not equate visual similarity with verified identity or changes in feature space with diagnosed deterioration.
+DIR-CSAF integrates computer vision, collection records, environmental observations, and longitudinal condition assessments into an evidence-linked stewardship workflow for museums and archives. Its purpose is to improve inventory accountability, support preservation planning and safeguard cultural heritage through earlier detection of discrepancies, transparent prioritization, documented intervention and independent follow-up. The implementation includes a static browser workspace, an offline-first React Native application with SQLite, and an optional institutional Python API. DINOv2 representations support image retrieval and spatial feature-change analysis; a regularized logistic model evaluates later recorded condition worsening against condition-only and prevalence baselines. The current evidence establishes selected engineering behavior on controlled fixtures. An external painting-region pilot has completed; DINOv2 did not establish superiority over conventional color and texture features. Authentic longitudinal and institution-level comparative results remain unavailable. The framework does not equate visual similarity with verified identity or changes in feature space with diagnosed deterioration.
 
 ## 1. Context and objectives
 
@@ -38,11 +38,11 @@ The exploratory logistic model uses five normalized inputs x: severity, worsenin
 
 ## 6. Verification and evaluation plan
 
-The repository documents earlier browser logic checks and eight Python evaluator tests. This edition adds five native tensor/shape tests and reruns ten shared stewardship callbacks; all fifteen passed in a JavaScript assertion harness, with the three portable stewardship modules matching browser sources. These tests exercise the numerical and workflow logic, not real ONNX inference, SQLite execution on a phone, native UI or device performance.
+The repository documents earlier browser logic checks and eight Python evaluator tests. This edition adds five native tensor/shape tests and reruns ten shared stewardship callbacks; all fifteen passed in a JavaScript assertion harness, with the three portable stewardship modules matching browser sources. Mobile CI also completed nine unit tests and Android JavaScript bundling (run 46172412456); this is not an installable native APK or device inference test. These tests exercise numerical and workflow logic, not actual phone execution.
 
 A controlled forecast fixture with 20 training and 10 held-out objects yielded Brier scores 0.0038163 (multimodal), 0.25 (condition-only), 0.25 (prevalence). Labels were deliberately derived from input features; this verifies the comparative implementation only and is not evidence of prediction accuracy in museums.
 
-The external ArtInsight pilot [8] uses fixed 14 training paintings and six held-out paintings, specialist polygons and point annotations, DINOv2 patch representations versus RGB/texture and prevalence baselines. The code and runner are committed. No measured external result has been retrieved. Background patches are unannotated, not confirmed undamaged; restoration filler is not necessarily active deterioration. Smithsonian treatment case descriptions and Kress documentation [9–10] can support treatment case analysis; they do not constitute an authenticated 90-day forecasting cohort.
+The external ArtInsight pilot [8] uses fixed 14 training paintings and six held-out paintings, specialist polygons and point annotations, DINOv2 patch representations versus RGB/texture and prevalence baselines. The code and runner are committed. The corrected external pilot completed, with macro average precision 0.499962 for DINOv2 versus 0.562471 for color/texture; the complete measured comparison follows in the evaluation addendum. Background patches are unannotated, not confirmed undamaged; restoration filler is not necessarily active deterioration. Smithsonian treatment case descriptions and Kress documentation [9–10] can support treatment case analysis; they do not constitute an authenticated 90-day forecasting cohort.
 
 For inventory accountability, compare DIR-CSAF with existing staff procedures using identical evidence hashes, separate reviewers and independent blinded adjudication. Measure false positives, false negatives, abstentions, correct-fraction difference, paired time saved and object-clustered exploratory uncertainty. For preservation planning, compare expert-adjudicated urgent-case recall, precision and ranking gain at a predeclared review budget. Unknown labels must not be coded as negatives. For preservation outcomes, collect dated authorized inspections, environmental observations, movements and independent follow-up; evaluate forecasts on later distinct objects. An intervention-effectiveness study must separately address causal attribution, case mix and follow-up. A multi-institution study is needed before claims of broad transfer or scalability.
 
@@ -53,6 +53,21 @@ The browser can be served as static files; the optional API supports authenticat
 ## 8. Conclusion
 
 DIR-CSAF implements a workflow that connects learned visual evidence, inventory reconciliation, preservation planning and corrective-action follow-up. Its contribution is the integration and accountable decision process, not a claim of first-ever AI recognition or risk management. The current evidence supports specific software mechanisms; authentic data, independent adjudication and operational evaluations are required to determine whether the framework measurably strengthens collections stewardship.
+
+
+## Measured ArtInsight external pilot (November 28, 2026)
+
+The corrected benchmark completed on the fixed 14-training/6-held-out painting split. Run: https://github.com/falolatit-prog/dir-csaf/actions/runs/46172597503 ; artifact: https://github.com/falolatit-prog/dir-csaf/actions/runs/46172597503/artifacts/15274586766 . Source commit 17b4ef762fc0c4c65a3b89749120cbded2cd4926. Initial run 46170845432 stopped on unexpected annotation geometry; the correction decoded the published geometry label vocabulary and excluded degenerate polygon pixels from background. No model, split or decision threshold was tuned on test results. Four geometry/scoring tests passed in the successful run. The run retained 20 image hashes and per-painting statistics.
+
+| Macro metric | DINOv2 | RGB/texture | Constant prevalence |
+|---|---:|---:|---:|
+| Average precision | 0.499962 | 0.562471 | 0.213709 |
+| ROC AUC | 0.826338 | 0.851950 | 0.500000 |
+| Precision at 0.5 | 0.455219 | 0.378958 | 0 |
+| Recall at 0.5 | 0.447154 | 0.406394 | 0 |
+| F1 at 0.5 | 0.302338 | 0.367275 | 0 |
+
+DINOv2 beats the constant prevalence comparator but does not establish superiority over the RGB/texture classifier. It has higher macro precision and recall at the fixed threshold but lower macro average precision, ROC AUC and F1. Macro F1 is the average of painting-level F1 scores, not the harmonic mean of macro precision and recall. With six test paintings, ambiguous background labels and mixed annotation types, the result is exploratory and does not warrant deployment of a damage-region classifier as validated. Keep both baselines. A later independent evaluation should examine resolution, material strata, capture differences and uncertainty on new data, not repeatedly tune this held-out set. No institutional or longitudinal outcome is established.
 
 ## References
 
