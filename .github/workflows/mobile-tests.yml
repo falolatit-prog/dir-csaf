@@ -21,3 +21,9 @@ jobs:
       - name: Run offline queue tests
         working-directory: mobile
         run: npm test
+      - name: Install Expo dependencies
+        working-directory: mobile
+        run: npm install --no-audit --no-fund
+      - name: Compile Android JavaScript bundle
+        working-directory: mobile
+        run: npx expo export --platform android --output-dir /tmp/dircsaf-mobile-export
