@@ -35,3 +35,17 @@ Input schema: scope, protocol_id, institution_code, authorization_ref, protocol_
 
 ### Verification record
 Eight Python unittest cases passed locally on source files whose Git blob hashes matched the repository exactly: four inventory evaluation tests and four preservation planning tests. These are controlled software checks; no actual institution provided inputs. No external ArtInsight result was accessible in the connector at this checkpoint; local DNS cannot resolve huggingface.co or api.github.com. Do not report external performance until a successful measured JSON is retrieved and reviewed.
+
+## Measured ArtInsight external pilot (November 28, 2026)
+
+The corrected benchmark completed on the fixed 14-training/6-held-out painting split. Run: https://github.com/falolatit-prog/dir-csaf/actions/runs/46172597503 ; artifact: https://github.com/falolatit-prog/dir-csaf/actions/runs/46172597503/artifacts/15274586766 . Source commit 17b4ef762fc0c4c65a3b89749120cbded2cd4926. Initial run 46170845432 stopped on unexpected annotation geometry; the correction decoded the published geometry label vocabulary and excluded degenerate polygon pixels from background. No model, split or decision threshold was tuned on test results. Four geometry/scoring tests passed in the successful run. The run retained 20 image hashes and per-painting statistics.
+
+| Macro metric | DINOv2 | RGB/texture | Constant prevalence |
+|---|---:|---:|---:|
+| Average precision | 0.499962 | 0.562471 | 0.213709 |
+| ROC AUC | 0.826338 | 0.851950 | 0.500000 |
+| Precision at 0.5 | 0.455219 | 0.378958 | 0 |
+| Recall at 0.5 | 0.447154 | 0.406394 | 0 |
+| F1 at 0.5 | 0.302338 | 0.367275 | 0 |
+
+DINOv2 beats the constant prevalence comparator but does not establish superiority over the RGB/texture classifier. It has higher macro precision and recall at the fixed threshold but lower macro average precision, ROC AUC and F1. Macro F1 is the average of painting-level F1 scores, not the harmonic mean of macro precision and recall. With six test paintings, ambiguous background labels and mixed annotation types, the result is exploratory and does not warrant deployment of a damage-region classifier as validated. Keep both baselines. A later independent evaluation should examine resolution, material strata, capture differences and uncertainty on new data, not repeatedly tune this held-out set. No institutional or longitudinal outcome is established.
