@@ -7,7 +7,7 @@ async function process(record,records,{embed,vision,local,loop,modelKey,source,n
  const photos=[];
  for(const p of record.photos){
   if(p.model===modelKey&&p.embedding){photos.push(p);continue}
-  try{const e=await embed(source(p));photos.push({...p,model:modelKey,embedding:Array.from(e.global),index_error:null,indexed_at:now()});changed=true}catch{photos.push(p);failed++;if(!changed)return {record,changed:false,failed}}
+  try{const e=await embed(source(p));photos.push({...p,model:modelKey,embedding:Array.from(e.global),index_error:null,indexed_at:now()});changed=true}catch{photos.push(p);failed++}
  }
  const updated={...record,photos,inspections:[...record.inspections]};
  const gallery=records.map(r=>r.id===record.id?updated:r);
@@ -24,7 +24,7 @@ async function process(record,records,{embed,vision,local,loop,modelKey,source,n
    next.assessment=loop.assess({...updated,inspections:updated.inspections.slice(0,j)},next);
    if(i.forecast){next.forecast_before_visual=i.forecast;delete next.forecast}
    updated.inspections[j]=next;changed=true
-  }catch{failed++;break}
+  }catch{failed++}
  }
  return {record:changed?{...updated,version:record.version+1}:record,changed,failed}
 }
