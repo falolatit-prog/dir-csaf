@@ -15,6 +15,9 @@ def initialize(db):
       client_id TEXT NOT NULL, request_id TEXT NOT NULL,
       payload_hash TEXT NOT NULL, response_json TEXT NOT NULL,
       PRIMARY KEY(client_id,request_id))""")
+    db.execute("""CREATE TABLE IF NOT EXISTS inspection_details(
+      observation_id TEXT PRIMARY KEY REFERENCES observations(id), condition TEXT NOT NULL,
+      notes TEXT NOT NULL, photo_id TEXT REFERENCES photos(id))""")
 
 def submit_observation(db, payload):
     initialize(db)
@@ -24,7 +27,14 @@ def submit_observation(db, payload):
         raise ValueError("client_id and request_id are required")
     fields=("object_id","observed_location","observer","evidence_ref")
     data={k:payload[k] for k in fields}
-    digest=hashlib.sha256(json.dumps(data,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+    optional={k:payload[k] for k in ("condition","notes","photo_id") if k in payload}
+    if optional:
+        condition=optional.get("condition","unknown");notes=optional.get("notes","");photo_id=optional.get("photo_id")
+        if condition not in ("unknown","good","fair","poor","critical") or not isinstance(notes,str) or len(notes)>4000:
+            raise ValueError("invalid condition or inspection notes")
+        if photo_id is not None and (not isinstance(photo_id,str) or not db.execute("SELECT 1 FROM photos WHERE id=? AND object_id=?",(photo_id,data["object_id"])).fetchone()):
+            raise ValueError("photo must belong to inspected object")
+    digest=hashlib.sha256(json.dumps({**data,**optional},sort_keys=True,separators=(",",":")).encode()).hexdigest()
     row=db.execute("SELECT payload_hash,response_json FROM sync_receipts WHERE client_id=? AND request_id=?",
                    (client_id,request_id)).fetchone()
     if row:
@@ -51,6 +61,8 @@ def submit_observation(db, payload):
         timestamp=datetime.now(timezone.utc).isoformat()
         db.execute("INSERT INTO observations VALUES(?,?,?,?,?,?)",
                    (oid,data["object_id"],data["observed_location"],data["observer"],data["evidence_ref"],timestamp))
+        if optional:
+            db.execute("INSERT INTO inspection_details VALUES(?,?,?,?)",(oid,condition,notes,photo_id))
         audit(db,"physical_observation",oid,data["observer"],
               {"object_id":data["object_id"],"evidence_ref":data["evidence_ref"]})
         if mismatch:
