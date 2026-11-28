@@ -2,6 +2,7 @@ const ALLOWED_GET=new Set(['health','dashboard','objects','cases','actions','aud
 const ALLOWED_POST=new Set(['objects','observations','evidence','assessments','actions','observations/sync']);
 function allowed(method,path){
  const p=path.replace(/^\/+|\/+$/g,'');
+ if(p.split('/').some(segment=>segment==='.'||segment==='..'))return false;
  if(method==='GET')return ALLOWED_GET.has(p)||/^risk\/[A-Za-z0-9._-]{1,128}$/.test(p);
  if(method==='POST')return ALLOWED_POST.has(p)||/^cases\/[A-Za-z0-9._-]{1,128}\/review$/.test(p)||/^actions\/[A-Za-z0-9._-]{1,128}\/transition$/.test(p);
  return false;
