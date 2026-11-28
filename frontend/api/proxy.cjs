@@ -1,9 +1,9 @@
-const ALLOWED_GET=new Set(['health','dashboard','objects','cases','actions','audit']);
-const ALLOWED_POST=new Set(['objects','observations','evidence','assessments','actions','observations/sync']);
+const ALLOWED_GET=new Set(['health','dashboard','objects','cases','actions','audit','catalog','environment','ai/models','me']);
+const ALLOWED_POST=new Set(['objects','observations','evidence','assessments','actions','observations/sync','photos','environment','ai/train','ai/predict']);
 function allowed(method,path){
  const p=path.replace(/^\/+|\/+$/g,'');
  if(p.split('/').some(segment=>segment==='.'||segment==='..'))return false;
- if(method==='GET')return ALLOWED_GET.has(p)||/^risk\/[A-Za-z0-9._-]{1,128}$/.test(p);
+ if(method==='GET')return ALLOWED_GET.has(p)||/^photos\/[A-Za-z0-9._-]{1,128}$/.test(p)||/^risk\/[A-Za-z0-9._-]{1,128}$/.test(p);
  if(method==='POST')return ALLOWED_POST.has(p)||/^cases\/[A-Za-z0-9._-]{1,128}\/review$/.test(p)||/^actions\/[A-Za-z0-9._-]{1,128}\/transition$/.test(p);
  return false;
 }
