@@ -16,6 +16,16 @@ class TestArtInsight(unittest.TestCase):
         self.assertEqual(meta["positive"],1)
         self.assertEqual(rgb.shape,(1369,8))
         self.assertEqual(meta["point_annotations"],1)
+    def test_class_label_geometry_and_degenerate_polygon(self):
+        row={"image":Image.new("RGB",(518,518),"white"),"width":518,"height":518,"objects":[{"shape":0,"polygon":[[0,0],[13,0],[13,13],[0,13]]},{"shape":1,"polygon":[[20,20]]},{"shape":0,"polygon":[[30,30],[35,35]]}]}
+        _,keep,y,rgb,meta=b.prepare(row,["polygon","point"])
+        self.assertEqual(y[0],1)
+        self.assertFalse(keep[38])
+        self.assertFalse(keep[76])
+        self.assertEqual(meta["degenerate_polygons"],1)
+        self.assertEqual(meta["polygons"],2)
+        with self.assertRaises(ValueError):
+            b.prepare(row)
     def test_padding_not_background(self):
         row={"image":Image.new("RGB",(518,259)),"width":518,"height":259,"objects":[]}
         _,keep,y,_,_=b.prepare(row)
