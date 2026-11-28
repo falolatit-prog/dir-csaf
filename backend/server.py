@@ -13,6 +13,7 @@ from access import authenticate, permitted
 import extensions as ext
 import learned_vision as vision
 import temporal_risk as preservation_risk
+import movement_intelligence as movement
 import hashlib
 from stewardship import initialize, add_evidence, save_assessment, create_action, transition_action, dashboard, list_objects, list_actions
 
@@ -64,6 +65,13 @@ class Handler(BaseHTTPRequestHandler):
             ext.initialize_extensions(db)
             vision.initialize(db)
             preservation_risk.initialize(db)
+            movement.initialize(db)
+            if method=='GET' and path=='/ai/movement/records':
+                return self.respond(200,movement.records(db))
+            if method=='POST' and path=='/ai/movement/record':
+                return self.respond(201,movement.record(db,payload,actor))
+            if method=='POST' and path=='/ai/movement/reconcile':
+                return self.respond(200,movement.reconcile(db,payload,actor))
             if method=='GET' and path=='/ai/preservation/records':
                 return self.respond(200,preservation_risk.records(db))
             if method=='POST' and path=='/ai/preservation/snapshot':
