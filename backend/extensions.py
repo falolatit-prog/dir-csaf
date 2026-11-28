@@ -66,7 +66,7 @@ def upload_photo(db,p,actor):
         cur=db.execute("INSERT OR IGNORE INTO photos VALUES(?,?,?,?,?,?,?)",
                        (eid,oid,digest,clean,thumb,actor,now()))
         if cur.rowcount:
-            db.execute("INSERT INTO photo_originals VALUES(?,?,?)",(eid,original,"image/png" if original.startswith(b"\\x89PNG") else "image/jpeg"))
+            db.execute("INSERT INTO photo_originals VALUES(?,?,?)",(eid,original,"image/png" if original[:4]==bytes((137,80,78,71)) else "image/jpeg"))
             db.execute("INSERT INTO evidence VALUES(?,?,?,?,?,?,?)",
                        (eid,oid,"photo","photo:"+eid,hashlib.sha256(clean).hexdigest(),actor,now()))
             audit(db,"photo_received",eid,actor,{"object_id":oid,"original_sha256":digest,"stored_sha256":hashlib.sha256(clean).hexdigest()})
