@@ -8,6 +8,9 @@ from urllib.parse import urlparse
 from dircsaf import connect, add_object, observe, list_cases, review_case, risk_baseline, audit_events
 from intelligence import image_signature, match_images, train_risk_model, predict_risk, rank_preservation_actions
 from sync import submit_observation
+from access import authenticate, permitted
+import extensions as ext
+import hashlib
 from stewardship import initialize, add_evidence, save_assessment, create_action, transition_action, dashboard, list_objects, list_actions
 
 DB_PATH = os.environ.get("DIRCSAF_DB", "dircsaf.db")
@@ -26,15 +29,19 @@ class Handler(BaseHTTPRequestHandler):
 
     def dispatch(self, method):
         path = urlparse(self.path).path
-        token = os.environ.get("DIRCSAF_DEV_TOKEN")
-        if not token or len(token)<24:
-            return self.respond(503, {"error":"DIRCSAF_DEV_TOKEN must be configured with at least 24 characters"})
-        if not hmac.compare_digest(self.headers.get("Authorization",""),"Bearer "+token):
+        principal=authenticate(self.headers.get("Authorization",""))
+        if principal is None:
             return self.respond(401, {"error":"authentication required"})
+        actor,role=principal
+        production=os.environ.get("DIRCSAF_MODE")=="production"
+        if not permitted(role,method,path):
+            return self.respond(403, {"error":"insufficient permission"})
+        if production and path.startswith(("/vision/","/models/","/assessments")):
+            return self.respond(404, {"error":"use persisted AI workflows"})
         payload = {}
         if method == "POST":
             length = int(self.headers.get("Content-Length", "0"))
-            if length > 1000000:
+            if length < 0 or length > 1000000:
                 return self.respond(413, {"error":"payload too large"})
             payload = json.loads(self.rfile.read(length) or b"{}")
             if not isinstance(payload, dict):
@@ -51,6 +58,30 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(200, rank_preservation_actions(payload["items"],payload["capacity"]))
         with connect(DB_PATH) as db:
             initialize(db)
+            ext.initialize_extensions(db)
+            if method=="GET" and path=="/me":
+                return self.respond(200,{"id":actor,"role":role})
+            if method=="GET" and path=="/catalog":
+                return self.respond(200,ext.catalog(db))
+            if method=="GET" and path.startswith("/photos/"):
+                return self.respond(200,ext.photo_list(db,path.split("/")[2]))
+            if method=="POST" and path=="/photos":
+                return self.respond(201,ext.upload_photo(db,payload,actor))
+            if method=="GET" and path=="/environment":
+                return self.respond(200,ext.environment(db))
+            if method=="POST" and path=="/environment":
+                return self.respond(201,ext.record_environment(db,payload,actor))
+            if method=="GET" and path=="/ai/models":
+                return self.respond(200,ext.models(db))
+            if method=="POST" and path=="/ai/train":
+                return self.respond(201,ext.train(db,payload,actor))
+            if method=="POST" and path=="/ai/predict":
+                return self.respond(200,ext.predict(db,payload,actor))
+            if production:
+                if path=="/observations/sync":
+                    payload["client_id"]=hashlib.sha256((actor+"\0"+payload["client_id"]).encode()).hexdigest()
+                for key in ("observer","reviewer","actor"):
+                    if key in payload: payload[key]=actor
             if method == "GET" and path == "/dashboard":
                 return self.respond(200, dashboard(db))
             if method == "GET" and path == "/objects":
@@ -118,7 +149,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.respond(500, {"error":"internal error"})
 
 if __name__ == "__main__":
-    if len(os.environ.get("DIRCSAF_DEV_TOKEN","")) < 24:
+    if os.environ.get("DIRCSAF_MODE")!="production" and len(os.environ.get("DIRCSAF_DEV_TOKEN","")) < 24:
         raise SystemExit("Set DIRCSAF_DEV_TOKEN to a random string of at least 24 characters")
     print("DIR-CSAF local development API: http://127.0.0.1:8765")
-    ThreadingHTTPServer(("127.0.0.1", 8765), Handler).serve_forever()
+    ThreadingHTTPServer((os.environ.get("DIRCSAF_BIND","127.0.0.1"), int(os.environ.get("PORT","8765"))), Handler).serve_forever()
