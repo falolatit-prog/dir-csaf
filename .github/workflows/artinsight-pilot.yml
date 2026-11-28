@@ -1,6 +1,10 @@
 name: External ArtInsight conservation pilot
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - 'backend/benchmark_artinsight.py'
+      - 'backend/tests/test_artinsight_benchmark.py'
   push:
     branches: [main]
     paths:
