@@ -1,6 +1,8 @@
 import React, {useEffect,useState} from 'react';
 import {Alert,Image,KeyboardAvoidingView,Platform,SafeAreaView,ScrollView,StyleSheet,Text,TextInput,TouchableOpacity,View} from 'react-native';
 import {CameraView,useCameraPermissions} from 'expo-camera';
+import * as FileSystem from 'expo-file-system/legacy';
+import {manipulateAsync,SaveFormat} from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {StatusBar} from 'expo-status-bar';
@@ -40,7 +42,17 @@ export default function App(){
    const permission=await ImagePicker.requestCameraPermissionsAsync();
    if(!permission.granted){Alert.alert('Camera permission required','Enable camera permission to capture collection photographs.');return}
    const result=await ImagePicker.launchCameraAsync({quality:0.7,allowsEditing:false});
-   if(!result.canceled)setPhoto(result.assets[0].uri);
+   if(!result.canceled){
+     try{
+       const a=result.assets[0], resize=a.width>=a.height?{width:1000}:{height:1000};
+       const processed=await manipulateAsync(a.uri,[{resize}],{compress:0.65,format:SaveFormat.JPEG});
+       const dir=FileSystem.documentDirectory+'dircsaf-photos/';
+       await FileSystem.makeDirectoryAsync(dir,{intermediates:true});
+       const destination=dir+Date.now()+'-'+Math.random().toString(36).slice(2)+'.jpg';
+       await FileSystem.copyAsync({from:processed.uri,to:destination});
+       setPhoto(destination);
+     }catch(e){Alert.alert('Photo could not be saved',e.message)}
+   }
  }
  async function save(){
    if(busy)return;
@@ -51,29 +63,40 @@ export default function App(){
        observer:observer.trim(),evidence_ref:evidence.trim(),photo_uri:photo,
        captured_at:new Date().toISOString()});
      await persist(next);setObjectId('');setLocation('');setEvidence('');setPhoto(null);
-     setMessage('Observation queued locally. Photo stays on this device and is NOT uploaded.');
+     setMessage('Observation queued locally. Photo will be uploaded when synchronized.');
    }catch(e){Alert.alert('Cannot save observation',e.message)}finally{setBusy(false)}
  }
  async function sync(){
    if(busy)return;
    if(!clientId){Alert.alert('Device not ready','Wait for device initialization.');return}
-   if(!apiUrl.trim()||!token.trim()){Alert.alert('API settings required','Enter the reachable API URL and development access token.');return}
+   if(!apiUrl.trim()||!token.trim()){Alert.alert('API settings required','Enter the reachable HTTPS API URL and access token.');return}
    if(!/^https:\/\//i.test(apiUrl.trim())){Alert.alert('Invalid URL','Enter a full HTTPS URL.');return}
    setBusy(true);
    let current=queue;
    try{
      for(const item of pending(current)){
+       let evidenceRef=item.evidence_ref;
+       if(item.photo_uri){
+         const image_base64=await FileSystem.readAsStringAsync(item.photo_uri,{encoding:FileSystem.EncodingType.Base64});
+         if(image_base64.length>850000)throw Error('Photograph exceeds the upload limit');
+         const upload=await fetch(apiUrl.trim().replace(/\/$/,'')+'/photos',{
+           method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
+           body:JSON.stringify({object_id:item.object_id,image_base64})});
+         const receipt=await upload.json();
+         if(!upload.ok)throw Error(receipt.error||'Photo upload failed');
+         evidenceRef=evidenceRef+' | '+receipt.reference;
+       }
        const response=await fetch(apiUrl.trim().replace(/\/$/,'')+'/observations/sync',{
          method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
          body:JSON.stringify({client_id:clientId,request_id:item.local_id,object_id:item.object_id,observed_location:item.observed_location,
-           observer:item.observer,evidence_ref:item.evidence_ref})});
+           observer:item.observer,evidence_ref:evidenceRef})});
        const result=await response.json();
        if(!response.ok)throw new Error(result.error||'HTTP '+response.status);
        current=markSynced(current,item.local_id,result);
        await persist(current);
      }
      await AsyncStorage.setItem(SETTINGS_KEY,apiUrl);
-     setMessage('Observation metadata synchronized. Photographs remain local; identity is unverified.');
+     setMessage('Observations and attached photographs synchronized. Identity remains unverified.');
    }catch(e){setMessage('Synchronization stopped. Remaining observations stay queued: '+e.message)}
    finally{setBusy(false)}
  }
@@ -88,16 +111,16 @@ export default function App(){
    <Field label="Observer" value={observer} onChangeText={setObserver} placeholder="Staff name or identifier"/>
    <Field label="Evidence reference" value={evidence} onChangeText={setEvidence} placeholder="Independent field note or identifier"/>
    <Button title="Capture photograph" onPress={capture} disabled={busy}/>
-   {photo&&<View><Image source={{uri:photo}} style={styles.preview}/><Text style={styles.hint}>Photograph is local only. It is not transmitted by synchronization.</Text></View>}
+   {photo&&<View><Image source={{uri:photo}} style={styles.preview}/><Text style={styles.hint}>Photograph saved to app storage. It will upload over HTTPS during synchronization.</Text></View>}
    <Button title="Save observation offline" onPress={save} disabled={busy}/>
    <Text style={styles.section}>Synchronization</Text>
    <Field label="API base URL (reachable from this device)" value={apiUrl} onChangeText={setApiUrl} placeholder="https://your-development-api.example" autoCapitalize="none"/>
-   <Field label="Development bearer token (not stored)" value={token} onChangeText={setToken} placeholder="Enter session token" autoCapitalize="none" secure={true}/>
-   <Text style={styles.hint}>The API currently uses development-only authentication. Do not use real collection data or expose the server publicly.</Text>
+   <Field label="Access token (not stored)" value={token} onChangeText={setToken} placeholder="Enter session token" autoCapitalize="none" secure={true}/>
+   <Text style={styles.hint}>Use an individually provisioned credential and an HTTPS deployment. Local data is not encrypted by this app; use managed devices and fictional records until security review.</Text>
    <Button title={busy?'Synchronizing...':'Synchronize queued observations'} onPress={sync} disabled={busy}/>
    <Text style={styles.section}>Local observation queue</Text>
    <Text style={styles.hint}>{pending(queue).length} pending of {queue.length} locally saved observations</Text>
-   {queue.slice().reverse().map(item=><View key={item.local_id} style={styles.queueItem}><Text style={styles.queueTitle}>{item.object_id} | {item.observed_location}</Text><Text>{item.sync_status==='synced'?'Metadata synchronized':'Pending sync'}</Text><Text style={styles.hint}>Photo: {item.photo_uri?'stored locally':'none'}</Text></View>)}
+   {queue.slice().reverse().map(item=><View key={item.local_id} style={styles.queueItem}><Text style={styles.queueTitle}>{item.object_id} | {item.observed_location}</Text><Text>{item.sync_status==='synced'?'Synchronized':'Pending sync'}</Text><Text style={styles.hint}>Photo: {item.photo_uri?'stored locally':'none'}</Text></View>)}
  </ScrollView></SafeAreaView>
 }
 const styles=StyleSheet.create({
