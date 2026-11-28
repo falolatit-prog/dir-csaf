@@ -1,0 +1,131 @@
+name: Publish DIR-CSAF demonstration to GitHub Pages
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/pages.yml'
+      - 'frontend/public/demo.html'
+      - 'frontend/public/demo-ui.js'
+      - 'frontend/public/demo.css'
+      - 'frontend/public/framework-demo.js'
+      - 'frontend/public/learned-vision.js'
+      - 'frontend/public/styles.css'
+      - 'frontend/public/collections.json'
+permissions:
+  contents: read
+concurrency:
+  group: dir-csaf-pages
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify demonstration logic
+        working-directory: frontend
+        run: npm test
+      - name: Prepare static demonstration and licensed reference images
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, hashlib, shutil, urllib.request, urllib.parse, time
+          from pathlib import Path
+          source = Path('frontend/public')
+          dest = Path('pages-dist')
+          dest.mkdir(exist_ok=True)
+          (dest / 'images').mkdir(exist_ok=True)
+          for name in ['styles.css','demo.css','framework-demo.js','learned-vision.js']:
+              shutil.copyfile(source/name, dest/name)
+          html = (source/'demo.html').read_text()
+          for name in ['styles.css','demo.css','learned-vision.js','framework-demo.js','demo-ui.js']:
+              html = html.replace('"/'+name+'"','"./'+name+'"')
+          html = html.replace('href="/"','href="./"').replace('href="/workspace.html">Collection workspace','href="https://dir-csaf-frontend.vercel.app/workspace.html">Full collection workspace')
+          html = html.replace('No account or dedicated backend required.','No account or dedicated backend required. Reference photographs are included in this static site.')
+          (dest/'index.html').write_text(html)
+          (dest/'demo.html').write_text(html)
+          js = (source/'demo-ui.js').read_text()
+          old = "'/api/public-image/'+encodeURIComponent(r.id)"
+          assert js.count(old)==2, 'Image retrieval changed; review Pages adaptation'
+          js = js.replace(old,'r.image_url')
+          js = js.replace("fetch('/collections.json')","fetch('./collections.json')")
+          assert '/api/public-image/' not in js
+          (dest/'demo-ui.js').write_text(js)
+          hosts={'collectionapi.metmuseum.org','images.metmuseum.org'}
+          def validate(url):
+              u=urllib.parse.urlsplit(url)
+              if u.scheme!='https' or u.hostname not in hosts or u.username or u.password or u.port:
+                  raise ValueError('Unapproved institutional URL')
+          class Redirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  validate(newurl)
+                  return super().redirect_request(req, fp, code, msg, headers, newurl)
+          opener=urllib.request.build_opener(Redirect())
+          def fetch(url, limit, mime=None):
+              validate(url)
+              for attempt in range(3):
+                  try:
+                      with opener.open(urllib.request.Request(url,headers={'User-Agent':'DIR-CSAF public collection demonstration'}),timeout=20) as response:
+                          validate(response.geturl())
+                          if mime and response.headers.get_content_type()!=mime:
+                              raise ValueError('Unexpected image content type')
+                          data=response.read(limit+1)
+                      if len(data)>limit: raise ValueError('Source response too large')
+                      return data
+                  except Exception:
+                      if attempt==2: raise
+                      time.sleep(2**attempt)
+          catalog=json.loads((source/'collections.json').read_text())
+          records=[]; failures=[]; seen=set()
+          for original in catalog['records']:
+              if not original['id'].startswith('MET-') or not original.get('api') or original.get('rights')!='CC0 public-domain image':
+                  continue
+              try:
+                  meta=json.loads(fetch(original['api'],1000000))
+                  if str(meta.get('objectID'))!=original['id'][4:] or meta.get('isPublicDomain') is not True:
+                      raise ValueError('Open Access status or identity not verified')
+                  image_url=meta['primaryImageSmall']
+                  raw=fetch(image_url,8000000,'image/jpeg')
+                  if not raw.startswith(b'\xff\xd8') or not raw.endswith(b'\xff\xd9'):
+                      raise ValueError('Invalid JPEG boundary')
+                  sha=hashlib.sha256(raw).hexdigest()
+                  if sha in seen: raise ValueError('Duplicate source image')
+                  seen.add(sha)
+                  name=original['id']+'.jpg'
+                  (dest/'images'/name).write_bytes(raw)
+                  record=dict(original)
+                  record.update(title=meta['title'],reference=meta.get('objectNumber') or original['reference'],material=meta.get('medium') or original.get('material'),date=meta.get('objectDate') or original.get('date'),image_url='./images/'+name,source_image_url=image_url,image_sha256=sha,image_credit='The Metropolitan Museum of Art, Open Access (CC0)')
+                  records.append(record)
+              except Exception as exc:
+                  failures.append({'id':original['id'],'reason':str(exc)})
+          if len(records)<2:
+              raise SystemExit('At least two verified licensed images required: '+json.dumps(failures))
+          (dest/'collections.json').write_text(json.dumps({'schema_version':1,'records':records,'source_failures':failures},indent=2))
+          (dest/'image-manifest.json').write_text(json.dumps({'records':[{'id':r['id'],'source':r['source'],'image_source':r['source_image_url'],'sha256':r['image_sha256'],'rights':r['rights']} for r in records],'failures':failures},indent=2))
+          (dest/'.nojekyll').touch()
+          print('Verified reference images:',len(records),'Unavailable:',json.dumps(failures))
+          PY
+          node --check pages-dist/demo-ui.js
+          node --check pages-dist/learned-vision.js
+          node --check pages-dist/framework-demo.js
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: pages-dist
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish demonstration
+        id: deployment
+        uses: actions/deploy-pages@v4
