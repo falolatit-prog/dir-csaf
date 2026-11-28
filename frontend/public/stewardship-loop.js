@@ -64,7 +64,7 @@ function transition(record,p,stamp){
  if(a.events.some(e=>e.evidence===evidence))throw Error('Provide new evidence for this step');
  let next={...a};
  if(p.status==='implemented'){
-  if(a.status!=='assigned'||norm(actor)!==norm(a.assigned_to))throw Error('Only the assigned staff identifier can record implementation');
+  if(!['assigned','reopened'].includes(a.status)||norm(actor)!==norm(a.assigned_to))throw Error('Only the assigned staff identifier can record implementation');
   next.implemented_by=actor;next.implemented_at=stamp;
  }else if(p.status==='verified'||p.status==='reopened'){
   if(a.status!=='implemented'||norm(actor)===norm(a.implemented_by)||norm(actor)===norm(a.assigned_to))throw Error('Follow-up must be recorded by a different reviewer after implementation');
@@ -78,7 +78,8 @@ function transition(record,p,stamp){
   if(a.kind==='location')resolved=!stillOpen&&norm(after.location)===norm(after.expected_location)&&Boolean(after.movement_id||after.expected_location);
   if(a.kind==='environment')resolved=!stillOpen&&after.environment?.outside===false;
   if(a.kind==='condition')resolved=!stillOpen&&['good','fair'].includes(after.condition);
-  if(p.status==='verified'&&(!automatic||!resolved))throw Error('The recorded follow-up does not establish resolution; reopen for review');
+  if(p.status==='verified'&&automatic&&!resolved)throw Error('The recorded follow-up does not establish resolution; reopen for review');
+  if(p.status==='verified'&&!automatic){if(p.review_confirmed!==true)throw Error('Record an explicit independent professional review of the finding');next.verification_scope='reviewer_attested_not_automatically_verified'}else if(p.status==='verified')next.verification_scope='followup_record_checks_not_physical_authentication';
   next.followup_id=after.id;next.reviewed_by=actor;
  }else throw Error('Unsupported transition');
  next.status=p.status;next.events=[...a.events,{status:p.status,actor,evidence,created_at:stamp,followup_id:p.followup_id||null}];
