@@ -12,8 +12,10 @@ function addInspection(record,p,photo,analysis){
  const location=required(p.location,'Observed location'),operator=required(p.operator,'Staff identifier'),condition=required(p.condition,'Observed condition');
  if(!photo?.sha256)throw Error('Inspection photograph required');
  const findings=[];
- if(record.location.trim().toLowerCase()!==location.toLowerCase())findings.push({kind:'location_discrepancy',catalog:record.location,observed:location});
- if(condition!=='unknown'&&record.condition!=='unknown'&&condition!==record.condition)findings.push({kind:'condition_record_changed',registered:record.condition,observed:condition});
+ const expected=(record.movements||[]).at(-1)?.to||record.location;
+ if(expected.trim().toLowerCase()!==location.toLowerCase())findings.push({kind:'location_discrepancy',catalog:expected,observed:location});
+ const prior=record.inspections.at(-1)?.condition||record.condition;
+ if(condition!=='unknown'&&prior!=='unknown'&&condition!==prior)findings.push({kind:'condition_record_changed',registered:prior,observed:condition});
  if(analysis?.status==='candidate_for_review'&&analysis.candidate!==record.id)findings.push({kind:'visual_candidate_disagreement',candidate:analysis.candidate});
  if(!analysis||analysis.status!=='candidate_for_review')findings.push({kind:'visual_identity_review_required'});
  const actions=[];
