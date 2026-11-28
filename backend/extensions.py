@@ -18,10 +18,15 @@ def initialize_extensions(db):
       id TEXT PRIMARY KEY, object_id TEXT NOT NULL REFERENCES objects(id),
       digest TEXT NOT NULL, image BLOB NOT NULL, thumbnail TEXT NOT NULL,
       actor TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(object_id,digest));
+    CREATE TABLE IF NOT EXISTS photo_originals(
+      photo_id TEXT PRIMARY KEY REFERENCES photos(id), bytes BLOB NOT NULL, mime TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS environment(
       id TEXT PRIMARY KEY, location TEXT NOT NULL, temperature REAL NOT NULL,
       humidity REAL NOT NULL, measured_at TEXT NOT NULL, actor TEXT NOT NULL,
       created_at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS environment_limits(
+      location TEXT PRIMARY KEY, min_temperature REAL NOT NULL,max_temperature REAL NOT NULL,
+      min_humidity REAL NOT NULL,max_humidity REAL NOT NULL, actor TEXT NOT NULL, updated_at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS fitted_models(
       id TEXT PRIMARY KEY, kind TEXT NOT NULL, model TEXT NOT NULL,
       actor TEXT NOT NULL, source TEXT NOT NULL, created_at TEXT NOT NULL);
@@ -61,6 +66,7 @@ def upload_photo(db,p,actor):
         cur=db.execute("INSERT OR IGNORE INTO photos VALUES(?,?,?,?,?,?,?)",
                        (eid,oid,digest,clean,thumb,actor,now()))
         if cur.rowcount:
+            db.execute("INSERT INTO photo_originals VALUES(?,?,?)",(eid,original,"image/png" if original[:4]==bytes((137,80,78,71)) else "image/jpeg"))
             db.execute("INSERT INTO evidence VALUES(?,?,?,?,?,?,?)",
                        (eid,oid,"photo","photo:"+eid,hashlib.sha256(clean).hexdigest(),actor,now()))
             audit(db,"photo_received",eid,actor,{"object_id":oid,"original_sha256":digest,"stored_sha256":hashlib.sha256(clean).hexdigest()})
@@ -70,7 +76,9 @@ def upload_photo(db,p,actor):
 def photo_content(db,pid):
     row=db.execute("SELECT id,object_id,image,actor,created_at FROM photos WHERE id=?",(pid,)).fetchone()
     if row is None: raise LookupError("photo not found")
-    return {"id":row["id"],"object_id":row["object_id"],"image_base64":base64.b64encode(row["image"]).decode(),"mime":"image/jpeg","stored_sha256":hashlib.sha256(row["image"]).hexdigest()}
+    original=db.execute("SELECT bytes,mime FROM photo_originals WHERE photo_id=?",(pid,)).fetchone()
+    if original is None: return {"id":row["id"],"object_id":row["object_id"],"image_base64":base64.b64encode(row["image"]).decode(),"mime":"image/jpeg","sha256":hashlib.sha256(row["image"]).hexdigest(),"variant":"normalized"}
+    return {"id":row["id"],"object_id":row["object_id"],"image_base64":base64.b64encode(original["bytes"]).decode(),"mime":original["mime"],"sha256":hashlib.sha256(original["bytes"]).hexdigest(),"variant":"received_original"}
 
 def catalog(db):
     # One bounded thumbnail per object; no original bytes in the list.

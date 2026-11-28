@@ -5,3 +5,10 @@ __pycache__/
 *.db-wal
 .env
 .venv/
+
+/private/
+.env
+.env.*
+*.db
+*.db-wal
+*.db-shm
