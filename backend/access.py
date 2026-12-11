@@ -4,6 +4,7 @@ import hmac
 import json
 import os
 from pathlib import Path
+from accounts import session_principal, ROLES
 
 def authenticate(header):
     if not isinstance(header,str) or not header.startswith("Bearer "): return None
@@ -14,8 +15,11 @@ def authenticate(header):
         if not path: return None
         users=json.loads(Path(path).read_text())
         digest=hashlib.sha256(token.encode()).hexdigest()
+        principal = session_principal(token, users)
+        if principal is not None:
+            return principal
         for user in users:
-            if hmac.compare_digest(digest,user["token_sha256"]) and user["role"] in ("reader","field","reviewer","admin"):
+            if hmac.compare_digest(digest,user.get("token_sha256","")) and user["role"] in ROLES:
                 return user["id"],user["role"]
         return None
     expected=os.environ.get("DIRCSAF_DEV_TOKEN","")

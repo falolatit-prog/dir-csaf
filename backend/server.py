@@ -10,6 +10,7 @@ from dircsaf import connect, add_object, observe, list_cases, review_case, risk_
 from intelligence import image_signature, match_images, train_risk_model, predict_risk, rank_preservation_actions
 from sync import submit_observation
 from access import authenticate, permitted
+from accounts import login, revoke
 import extensions as ext
 import learned_vision as vision
 import temporal_risk as preservation_risk
@@ -33,6 +34,22 @@ class Handler(BaseHTTPRequestHandler):
 
     def dispatch(self, method):
         path = urlparse(self.path).path
+        if method == "POST" and path == "/auth/login":
+            length = int(self.headers.get("Content-Length", "0"))
+            if length < 1 or length > 4096:
+                return self.respond(400, {"error":"Invalid sign-in request"})
+            if self.headers.get("Content-Type","").split(";")[0].strip().lower() != "application/json":
+                return self.respond(415, {"error":"JSON required"})
+            payload = json.loads(self.rfile.read(length))
+            if not isinstance(payload, dict):
+                return self.respond(400, {"error":"Invalid sign-in request"})
+            status, result = login(payload.get("username"), payload.get("password"))
+            return self.respond(status, result)
+        if method == "POST" and path == "/auth/logout":
+            header = self.headers.get("Authorization","")
+            if header.startswith("Bearer ") and 24 <= len(header[7:]) <= 512:
+                revoke(header[7:])
+            return self.respond(200, {"status":"signed out"})
         principal=authenticate(self.headers.get("Authorization",""))
         if principal is None:
             return self.respond(401, {"error":"authentication required"})
