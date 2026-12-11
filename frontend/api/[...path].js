@@ -2,7 +2,10 @@ const {allowed,authorize,backendUrl}=require('./proxy.cjs');
 module.exports=async function handler(req,res){
  res.setHeader('Cache-Control','no-store');
  res.setHeader('X-Content-Type-Options','nosniff');
- const path=(Array.isArray(req.query.path)?req.query.path:[req.query.path||'']).join('/');
+ // Vercel standalone Node functions may omit catch-all parameters from req.query.
+ // Use the request target; query parameters must never select a different route.
+ const pathname=typeof req.url==='string'?req.url.split('?')[0]:'';
+ const path=pathname.startsWith('/api/')?pathname.slice(5).replace(/\/+$/,''):'';
  if(req.method==='GET'&&path.startsWith('public-image/')){
    const id=path.slice('public-image/'.length);
    const record=require('../public/collections.json').records.find(r=>r.id===id&&r.image_url);
