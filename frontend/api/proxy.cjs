@@ -1,4 +1,4 @@
-const ALLOWED_GET=new Set(['health','dashboard','objects','cases','actions','audit','catalog','environment','ai/models','me','inspections','ai/vision/findings','ai/preservation/records','ai/movement/records']);
+const ALLOWED_GET=new Set(['health','dashboard','objects','cases','actions','audit','catalog','environment','ai/models','me','inspections','ai/vision/findings','ai/preservation/records','ai/movement/records','visitor/stats']);
 const ALLOWED_POST=new Set(['objects','observations','evidence','assessments','actions','observations/sync','photos','environment','ai/train','ai/predict','ai/evaluate','environment/limits','ai/vision/reference','ai/vision/recognize','ai/vision/change','ai/preservation/snapshot','ai/preservation/outcome','ai/preservation/fit','ai/preservation/predict','ai/movement/record','ai/movement/reconcile']);
 function allowed(method,path){
  const p=path.replace(/^\/+|\/+$/g,'');

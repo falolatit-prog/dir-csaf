@@ -1,4 +1,5 @@
 """Individual high-entropy bearer credentials and role-based authorization."""
+import accounts
 import hashlib
 import hmac
 import json
@@ -10,6 +11,7 @@ def authenticate(header):
     token=header[7:]
     if len(token)<24 or len(token)>512: return None
     if os.environ.get("DIRCSAF_MODE")=="production":
+        if token.startswith("mls_"): return accounts.session_identity(token)
         path=os.environ.get("DIRCSAF_USERS_FILE")
         if not path: return None
         users=json.loads(Path(path).read_text())

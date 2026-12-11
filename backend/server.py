@@ -2,6 +2,7 @@
 import json
 import os
 import hmac
+import accounts
 from pathlib import Path
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -33,10 +34,38 @@ class Handler(BaseHTTPRequestHandler):
 
     def dispatch(self, method):
         path = urlparse(self.path).path
+        if path in ("/visitor/register", "/auth/login", "/auth/logout"):
+            if method != "POST":
+                return self.respond(405, {"error":"method not allowed"})
+            if os.environ.get("DIRCSAF_MODE") != "production":
+                return self.respond(503, {"error":"Account service not configured"})
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 <= length <= 4096:
+                return self.respond(413, {"error":"payload too large"})
+            payload = json.loads(self.rfile.read(length) or b"{}")
+            if not isinstance(payload, dict):
+                return self.respond(400, {"error":"JSON object required"})
+            try:
+                if path == "/visitor/register":
+                    if payload.get("consent") is not True:
+                        return self.respond(400, {"error":"Visitor registration consent required"})
+                    return self.respond(200, accounts.register_visitor(payload.get("email")))
+                if path == "/auth/login":
+                    result = accounts.login(payload.get("email"), payload.get("password"))
+                    return self.respond(200, result) if result else self.respond(401, {"error":"Invalid email or password"})
+                header = self.headers.get("Authorization", "")
+                token = header[7:] if header.startswith("Bearer ") else ""
+                return self.respond(200, accounts.logout(token))
+            except accounts.RateLimited:
+                return self.respond(429, {"error":"Too many attempts. Try again later."})
         principal=authenticate(self.headers.get("Authorization",""))
         if principal is None:
             return self.respond(401, {"error":"authentication required"})
         actor,role=principal
+        if path == "/visitor/stats":
+            if method != "GET" or role != "admin":
+                return self.respond(403, {"error":"insufficient permission"})
+            return self.respond(200, accounts.visitor_stats())
         production=os.environ.get("DIRCSAF_MODE")=="production"
         if not permitted(role,method,path):
             return self.respond(403, {"error":"insufficient permission"})

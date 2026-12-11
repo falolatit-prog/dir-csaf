@@ -28,6 +28,22 @@ module.exports=async function handler(req,res){
      return res.status(200).send(Buffer.concat(chunks));
    }catch{return res.status(502).json({error:'Source image temporarily unavailable'})}
  }
+ // Only these named public account operations bypass the data-route bearer gate.
+ if(['visitor/register','auth/login','auth/logout'].includes(path)){
+   if(req.method!=='POST')return res.status(405).json({error:'Method not allowed'});
+   if(!process.env.DIRCSAF_BACKEND_URL||process.env.DIRCSAF_AUTH_MODE!=='individual')return res.status(503).json({error:'Account service not configured'});
+   try{
+     const target=new URL(process.env.DIRCSAF_BACKEND_URL);
+     if(target.protocol!=='https:'||target.username||target.password||target.search||target.hash)throw Error('Invalid backend');
+     const body=JSON.stringify(req.body||{});
+     if(Buffer.byteLength(body)>4096)return res.status(413).json({error:'Request too large'});
+     const headers={'Content-Type':'application/json'};
+     if(path==='auth/logout'&&/^Bearer mls_[A-Za-z0-9_-]{43}$/.test(req.headers.authorization||''))headers.Authorization=req.headers.authorization;
+     const response=await fetch(new URL('/'+path,target),{method:'POST',headers,body,signal:AbortSignal.timeout(8000),redirect:'error'});
+     const result=await response.json();
+     return res.status(response.status).json(result);
+   }catch{return res.status(502).json({error:'Account service unavailable'})}
+ }
  const individual=process.env.DIRCSAF_AUTH_MODE==='individual';
  if(req.method==='GET'&&path==='access-status')return res.status(200).json({institutionalAccessConfigured:Boolean(individual&&process.env.DIRCSAF_BACKEND_URL)});
  if(!allowed(req.method,path))return res.status(404).json({error:'Route unavailable'});
