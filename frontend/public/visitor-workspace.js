@@ -43,7 +43,7 @@ const key='museolens-visitor-active-v1';
 let session=false;try{session=sessionStorage.getItem(key)==='yes'}catch{}
 root.MuseolensVisitor={active:()=>session};
 let records=[],selected=null;
-function activate(value){session=value;try{if(value)sessionStorage.setItem(key,'yes');else sessionStorage.removeItem(key)}catch{}renderSession();window.dispatchEvent(new Event('museolens-visitor'))}
+function activate(value){session=value;try{if(value)sessionStorage.setItem(key,'yes');else {sessionStorage.removeItem(key);sessionStorage.removeItem('museolens-sample-v1')}}catch{}renderSession();window.dispatchEvent(new Event('museolens-visitor'))}
 function renderSession(){$('visitor-form').hidden=session;$('visitor-exit').hidden=!session;$('visitor-risk').disabled=!session||!selected;$('visitor-status').textContent=session?'Visitor access active. Try the visual exercises below.':'';if(!session)$('visitor-risk-result').replaceChildren()}
 function link(url,label){const a=el('a',label);a.href=url;a.target='_blank';a.rel='noopener noreferrer';return a}
 function renderDetail(){

@@ -1,0 +1,40 @@
+/* Original fictional training records. No institutional or personal data. */
+(function(root){'use strict';
+const institutions=[
+ {id:'TRAIN-M01',name:'Sample Museum 01',type:'Museum',collection:'Decorative arts and material culture',rooms:['Gallery A','Storage A','Study room']},
+ {id:'TRAIN-A02',name:'Sample Archive 02',type:'Archive',collection:'Documents, photographs and textiles',rooms:['Reading room','Archive store','Digitization room']},
+ {id:'TRAIN-C03',name:'Sample Conservation Centre 03',type:'Restoration centre',collection:'Objects undergoing conservation',rooms:['Intake store','Treatment studio','Assessment room']}
+];
+const types=[['Glazed ceramic bowl','Ceramic','vessel'],['Painted clay jar','Terracotta','vessel'],['Cast bronze figurine','Bronze','sculpture'],['Carved wooden panel','Wood','panel'],['Woven textile fragment','Cotton','textile'],['Decorated glass flask','Glass','vessel'],['Handwritten ledger','Paper','document'],['Bound notebook','Paper and leather','book'],['Landscape study','Paint on canvas','panel'],['Historic photograph sample','Photographic paper','document'],['Carved stone fragment','Limestone','sculpture'],['Engraved copper plate','Copper','panel']];
+const levels=['good','fair','poor','critical'];
+const day=86400000;
+function date(iso,offset=0){return new Date(Date.parse(iso+'T00:00:00Z')+offset*day).toISOString().slice(0,10)}
+function initial(){return {version:1,objects:institutions.flatMap((m,k)=>types.map((t,i)=>{
+ const n=k*12+i,id=m.id+'-'+String(i+1).padStart(3,'0'),location=m.rooms[i%3],observed=i%4===0?m.rooms[(i+1)%3]:location,condition=levels[(i+k)%3],previous=levels[Math.max(0,levels.indexOf(condition)-1)];
+ const readings=Array.from({length:12},(_,j)=>({date:date('2025-01-01',j*28),temperature:18+((n+j)%7),humidity:43+((n*3+j*2)%18)+(i%4===0&&j>7?12:0)}));
+ const event=(at,kind,detail)=>({at,kind,detail,scope:'fictional_training'});
+ const history=[event('2022-03-15','Accession','Training object cataloged in '+m.rooms[0]),event('2023-06-10','Movement','Authorized transfer to '+location),event('2024-02-12','Inspection','Condition: '+previous),event('2025-11-05','Environmental review','Twelve sample readings available'),event('2026-09-15','Inspection','Observed '+observed+'; condition '+condition),event('2026-10-05','Preservation review',i%4===0?'Location conflict requires independent review':'Routine follow-up recorded')];
+ const tasks=k===2?[{id:id+'-T1',title:['Stabilize display mount','Document surface condition','Review protective enclosure'][i%3],evidence:'SAMPLE-TREATMENT-PLAN-'+id,status:['assigned','completed','verified'][i%3],...(i%3>=1?{completion:'SAMPLE-TREATMENT-'+id}:{}),...(i%3===2?{verification:'SAMPLE-REVIEW-'+id}:{})}]:[];
+ if(tasks.length)history[5].detail+='; restoration task '+tasks[0].status;
+ return {id,institution:m.id,title:t[0]+' '+String(i+1).padStart(2,'0'),material:t[1],shape:t[2],scope:'fictional_training',location,observed,condition,previous,readings,history,cases:observed!==location?[{id:id+'-C1',status:'open',reason:'Location differs from authorized destination',expected:location,observed,evidence:'SAMPLE-INSPECTION-'+id,notes:[]}]:[],tasks};
+}))}}
+function assertText(s,name,max=300){if(typeof s!=='string'||!s.trim()||s.trim().length>max)throw Error(name+' is required (maximum '+max+' characters)');return s.trim()}
+function mutate(state,id,action,input={},now=new Date().toISOString().slice(0,10)){
+ const next=JSON.parse(JSON.stringify(state)),r=next.objects.find(x=>x.id===id);if(!r)throw Error('Select an artifact');
+ const m=institutions.find(x=>x.id===r.institution), append=(kind,detail)=>r.history.push({at:now,kind,detail,scope:'fictional_training'});
+ const room=x=>{if(!m.rooms.includes(x))throw Error('Choose a valid sample location');return x};
+ const inspectConflict=(evidence)=>{if(r.location!==r.observed&&!r.cases.some(c=>c.status==='open'&&c.expected===r.location&&c.observed===r.observed)){r.cases.push({id:r.id+'-C'+(r.cases.length+1),status:'open',reason:'Location differs from authorized destination',expected:r.location,observed:r.observed,evidence,notes:[]});append('Discrepancy opened',r.location+' versus '+r.observed)}};
+ if(action==='inspect'){if(!levels.includes(input.condition))throw Error('Choose a condition');const observed=room(input.location),evidence=assertText(input.evidence,'Evidence reference');r.previous=r.condition;r.condition=input.condition;r.observed=observed;append('Inspection',observed+' · '+r.condition+' · '+evidence);inspectConflict(evidence)}
+ else if(action==='move'){const to=room(input.location),evidence=assertText(input.evidence,'Movement reference');const from=r.location;r.location=to;append('Authorized movement',from+' to '+to+' · '+evidence);inspectConflict(evidence)}
+ else if(action==='reading'){const temperature=Number(input.temperature),humidity=Number(input.humidity);if(input.temperature===''||input.humidity===''||!Number.isFinite(temperature)||temperature<0||temperature>50||!Number.isFinite(humidity)||humidity<0||humidity>100)throw Error('Temperature 0–50 °C; humidity 0–100%');r.readings.push({date:now,temperature,humidity});append('Environmental reading',temperature+' °C · '+humidity+'% RH')}
+ else if(action==='review'){const c=r.cases.find(x=>x.id===input.caseId&&x.status==='open');if(!c)throw Error('Select an open discrepancy');const evidence=assertText(input.evidence,'Independent review evidence');if(r.observed!==r.location)throw Error('Record a matching follow-up inspection before resolving');if(evidence===c.evidence)throw Error('Provide a different follow-up evidence reference');c.status='resolved';c.notes.push(evidence);append('Discrepancy resolved',c.id+' · '+evidence)}
+ else if(action==='assign'){const title=assertText(input.title,'Task title'),evidence=assertText(input.evidence,'Evidence reference');r.tasks.push({id:r.id+'-T'+(r.tasks.length+1),title,evidence,status:'assigned'});append('Restoration task assigned',title+' · '+evidence)}
+ else if(action==='complete'){const t=r.tasks.find(x=>x.id===input.taskId&&x.status==='assigned');if(!t)throw Error('Select an assigned task');const evidence=assertText(input.evidence,'Treatment evidence');t.status='completed';t.completion=evidence;append('Restoration task completed',t.title+' · '+evidence)}
+ else if(action==='verify'){const t=r.tasks.find(x=>x.id===input.taskId&&x.status==='completed');if(!t)throw Error('Complete a task before verification');const evidence=assertText(input.evidence,'Independent verification evidence');if(evidence===t.evidence||evidence===t.completion)throw Error('Independent verification needs a new evidence reference');t.status='verified';t.verification=evidence;append('Restoration outcome reviewed',t.title+' · '+evidence)}
+ else throw Error('Unknown action');return next;
+}
+function filter(state,institution,query){query=String(query||'').trim().toLowerCase();return state.objects.filter(r=>(!institution||r.institution===institution)&&[r.id,r.title,r.material,r.condition].some(v=>v.toLowerCase().includes(query)))}
+function metrics(state){return {objects:state.objects.length,institutions:institutions.length,open:state.objects.reduce((s,r)=>s+r.cases.filter(c=>c.status==='open').length,0),tasks:state.objects.reduce((s,r)=>s+r.tasks.filter(t=>t.status!=='verified').length,0),readings:state.objects.reduce((s,r)=>s+r.readings.length,0)}}
+function priority(r){const last=r.readings.at(-1),flags=[];if(levels.indexOf(r.condition)>=2)flags.push('Condition requires review');if(last&&(last.humidity>60||last.temperature>25))flags.push('Outside sample environment limits');if(r.cases.some(c=>c.status==='open'))flags.push('Open inventory discrepancy');if(r.condition!==r.previous)flags.push('Condition changed since earlier record');return {flags,level:r.condition==='critical'?'Immediate review':flags.length>=2?'High':flags.length?'Review':'Routine',scope:'rule_based_training_priority'}}
+const api={institutions,initial,mutate,filter,metrics,priority};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.SampleMuseums=api;
+})(typeof window!=='undefined'?window:globalThis);
