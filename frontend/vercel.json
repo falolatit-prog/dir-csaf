@@ -5,6 +5,9 @@
   "functions": {
     "api/[...path].js": {
       "maxDuration": 10
+    },
+    "api/gateway.js": {
+      "maxDuration": 10
     }
   },
   "headers": [

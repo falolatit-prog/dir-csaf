@@ -4,8 +4,11 @@ const MAX_PHOTO=450000;
 let owner=null,verified=false;
 async function request(action,body={}){
  const route=action==='workspace'?'visitor/workspace':action.startsWith('recovery/')?'visitor/'+action:'visitor/collection/'+action;
- const response=await fetch('/api/'+route,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,...(owner?{workspace_id:owner}:{})})});
- const result=await response.json();if(!response.ok){const error=Error(result.error||'Collection service unavailable');error.status=response.status;if(owner&&(response.status===401||(response.status===409&&String(result.error).includes('workspace changed')))){if(typeof window!=='undefined')location.reload()}throw error}return result
+ const response=await fetch('/api/gateway?route='+encodeURIComponent(route),{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,...(owner?{workspace_id:owner}:{})})});
+ let result;
+ try{result=await response.json()}catch{const error=Error('Collection service returned an unexpected response (HTTP '+response.status+'). Please try again.');error.status=response.status;throw error}
+ if(!result||typeof result!=='object'){const error=Error('Invalid collection service response');error.status=response.status;throw error}
+ if(!response.ok){const error=Error(result.error||'Collection service unavailable');error.status=response.status;if(owner&&(response.status===401||(response.status===409&&String(result.error).includes('workspace changed')))){if(typeof window!=='undefined')location.reload()}throw error}return result
 }
 async function preparePhoto(file){
  if(file.size<=MAX_PHOTO)return file;
