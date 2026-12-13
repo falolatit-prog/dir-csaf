@@ -1,0 +1,27 @@
+name: Browser vision validation
+on:
+  push:
+    branches: ['fix/visitor-vision-validation']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install browser test dependencies
+        working-directory: frontend
+        run: |
+          npm install --no-save --package-lock=false playwright@1.52.0
+          npx playwright install --with-deps chromium
+      - name: Build and test actual model inference in Chromium
+        working-directory: frontend
+        run: |
+          npm test
+          npm run build
+          node scripts/browser-vision-validation.cjs

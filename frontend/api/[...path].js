@@ -10,7 +10,7 @@ module.exports=async function handler(req,res){
    const id=path.slice('public-image/'.length);
    const record=require('../public/collections.json').records.find(r=>r.id===id&&r.image_url);
    if(!record)return res.status(404).json({error:'No licensed reference image'});
-   const hosts=new Set(['images.metmuseum.org','collectionapi.metmuseum.org','www.archives.gov','cdn.loc.gov']);
+   const hosts=new Set(['images.metmuseum.org','collectionapi.metmuseum.org','www.archives.gov','cdn.loc.gov','www.artic.edu']);
    try{
      let url=new URL(record.image_url),response;
      const signal=AbortSignal.timeout(7000);

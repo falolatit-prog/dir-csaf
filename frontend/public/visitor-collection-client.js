@@ -97,7 +97,7 @@ document.addEventListener('DOMContentLoaded',async()=>{
  }
  $('collection-forget').onclick=async()=>{
   if(!confirm(verified?'Sign out? You can sign in again with an email code.':'Sign out? Verify your email or export first. An unverified collection cannot be recovered.'))return;
-  try{await request('forget');sessionStorage.removeItem('museolens-visitor-active-v1');sessionStorage.removeItem('museolens-sample-v1');location.hash='gallery';location.reload()}catch(e){$('collection-account-status').textContent=e.message}
+  try{await request('forget');sessionStorage.removeItem('museolens-visitor-active-v1');sessionStorage.removeItem('museolens-sample-v1');for(let i=sessionStorage.length-1;i>=0;i--){const k=sessionStorage.key(i);if(k?.startsWith('museolens-sample-v2:'))sessionStorage.removeItem(k)}location.hash='gallery';location.reload()}catch(e){$('collection-account-status').textContent=e.message}
  }
 });
 })(typeof window!=='undefined'?window:globalThis);
