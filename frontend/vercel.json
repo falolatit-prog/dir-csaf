@@ -25,5 +25,10 @@
         }
       ]
     }
-  ]
+  ],
+  "git": {
+    "deploymentEnabled": {
+      "ci/visitor-collection-backend-validation": false
+    }
+  }
 }
