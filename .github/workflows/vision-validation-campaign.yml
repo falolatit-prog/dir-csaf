@@ -1,0 +1,57 @@
+name: Museolens image validation campaign
+on:
+  push:
+    branches: ['fix/visitor-vision-validation']
+    paths:
+      - 'frontend/scripts/vision-campaign*'
+      - 'frontend/tests/vision-campaign*'
+      - '.github/workflows/vision-validation-campaign.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  data:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Select 500 candidate images from independent sources
+        working-directory: frontend
+        run: node scripts/vision-campaign-data.cjs vision-results 100
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vision-manifest
+          path: frontend/vision-results/
+  inference:
+    needs: data
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [vit-gpt2, florence, retrieval]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: vision-manifest
+          path: frontend/vision-results
+      - name: Install isolated browser runner
+        working-directory: frontend
+        run: |
+          npm install --no-save --package-lock=false playwright@1.66.0
+          npx playwright install --with-deps chromium
+      - name: Actual inference and scoring
+        working-directory: frontend
+        run: node scripts/vision-campaign-run.cjs vision-results ${{ matrix.mode }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vision-${{ matrix.mode }}
+          path: frontend/vision-results/

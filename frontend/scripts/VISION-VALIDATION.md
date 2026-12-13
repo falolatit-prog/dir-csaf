@@ -1,0 +1,8 @@
+# Museolens validation campaign
+Protocol v1, predeclared target: 100 candidate photographs in each of five groups. AIC artwork records supply catalog labels for paintings, physical artifacts, and paper/print/photo archival proxies; COCO validation captions supply human-written labels for architecture and everyday images. Actual cohort sizes and failures are reported; insufficient source coverage is not filled with fabricated data.
+
+Compare browser-executed ViT-GPT2 and Florence-2-base-ft at the same sample IDs. Model revisions and image hashes are recorded. Lexical tag agreement is only a screening metric, not human-verified precision. Review generated captions blind to model identity using independent reviewers; mark each tag/claim supported, contradicted, or uncertain. Unreviewed claims do not qualify as verified.
+
+For retrieval, use separate published Met views, distinct calibration/evaluation identities and withheld identities, plus unrelated COCO photographs. Compare DINOv2 with RGB cosine baseline. Fit rejection cutoff on calibration only, report evaluation top-1, top-5, known accepted and unknown rejected. Preserve image hashes, per-query rankings and failure counts. Catalog expansion is an offline candidate index, not a production index. No production changes until coverage and accuracy are reviewed.
+
+Targets: 500 images processed, 90% independently reviewed tag precision, <=5% unsupported claims, 90% top-1 and 95% top-5 known retrieval, 95% unknown rejection, 99% processing success. These are goals, not claims. Public pretrained models may have seen benchmark photographs; independent field captures remain necessary. No actual user images included.
