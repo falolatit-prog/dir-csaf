@@ -34,7 +34,8 @@
           "recordAudioAndroid": false
         }
       ],
-      "onnxruntime-react-native"
+      "onnxruntime-react-native",
+      "expo-secure-store"
     ]
   }
 }

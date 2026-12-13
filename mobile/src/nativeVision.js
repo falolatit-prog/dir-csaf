@@ -2,6 +2,7 @@ import * as FS from 'expo-file-system/legacy';
 import * as Crypto from 'expo-crypto';
 import {File} from 'expo-file-system';
 import jpeg from 'jpeg-js';
+import {manipulateAsync,SaveFormat} from 'expo-image-manipulator';
 const {tensorFromRGBA,validatedTokens}=require('./nativeVisionMath.cjs');
 export const MODEL_KEY='Xenova/dinov2-small@c2bb04a51fab207c420665f1946016107bffc701:q8:native-bilinear-v1';
 const SHA='3afdc8bc63b50558d6e5770f5b799bb82455c2311183a2de43803f343a29d917';
@@ -22,9 +23,12 @@ async function session(){
 }
 async function runEmbedding(uri){
  const {ort,model}=await session();
- const pixels=jpeg.decode(await new File(uri).bytes(),{useTArray:true,maxResolutionInMP:24,maxMemoryUsageInMB:200});
+ let input=uri,converted=null;
+ try{if(/\.(png|webp)$/i.test(uri)){converted=await manipulateAsync(uri,[],{compress:.95,format:SaveFormat.JPEG});input=converted.uri}
+ const pixels=jpeg.decode(await new File(input).bytes(),{useTArray:true,maxResolutionInMP:24,maxMemoryUsageInMB:200});
  const output=await model.run({pixel_values:new ort.Tensor('float32',tensorFromRGBA(pixels),[1,3,224,224])});
  return validatedTokens(output.last_hidden_state)
+ }finally{if(converted)await FS.deleteAsync(converted.uri,{idempotent:true})}
 }
 
 export function embed(uri){const job=inferenceQueue.then(()=>runEmbedding(uri));inferenceQueue=job.catch(()=>{});return job}

@@ -23,7 +23,8 @@
     "expo-sharing": "~14.0.8",
     "expo-crypto": "~15.0.9",
     "onnxruntime-react-native": "1.24.3",
-    "jpeg-js": "0.4.4"
+    "jpeg-js": "0.4.4",
+    "expo-secure-store": "~15.0.8"
   },
   "devDependencies": {}
 }

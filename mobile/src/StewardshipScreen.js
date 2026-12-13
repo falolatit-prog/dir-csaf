@@ -6,7 +6,7 @@ import * as Crypto from 'expo-crypto';
 import * as Sharing from 'expo-sharing';
 import {manipulateAsync,SaveFormat} from 'expo-image-manipulator';
 import {embed,MODEL_KEY,fileHash} from './nativeVision';
-import * as Store from './stewardshipStore';
+
 const local=require('./shared/local-collection'),loop=require('./shared/stewardship-loop'),learning=require('./shared/preservation-learning'),vision=require('./shared/learned-vision');
 const automatic=require('./shared/automatic-vision');
 const publicCatalog=require('./publicCollections.json').records;
@@ -14,10 +14,10 @@ const accession=r=>r.accession||r.id;
 const fresh={id:'',title:'',material:'',location:'',condition:'unknown',operator:'',tags:'',notes:'',from:'',to:'',actor:'',owner:'',evidence:'',temperature:'',humidity:'',minT:'',maxT:'',minH:'',maxH:'',cutoff:''};
 const conditions=['unknown','good','fair','poor','critical'];
 const stamp=()=>new Date().toISOString();
-export default function StewardshipScreen({onClose,onLegacy,onNavigate}){
+export default function StewardshipScreen({onClose,onNavigate,store:Store,visitorEmail}){
  const [allData,setData]=useState([]),[workspaces,setWorkspaces]=useState([{id:'personal',institution:'My institution',collection:'General collection'}]),[workspaceId,setWorkspaceId]=useState('personal'),[institutionName,setInstitutionName]=useState(''),[collectionName,setCollectionName]=useState(''),[publicInstitution,setPublicInstitution]=useState('All institutions'),[publicObject,setPublicObject]=useState(null),[p,setP]=useState(fresh),[mode,setMode]=useState('home'),[oid,setOid]=useState(''),[photos,setPhotos]=useState([]),[message,setMessage]=useState(''),[busy,setBusy]=useState(false),[matched,setMatched]=useState(false),[checked,setChecked]=useState(false),[env,setEnv]=useState(false),[choice,setChoice]=useState(null),[follow,setFollow]=useState(''),[reviewed,setReviewed]=useState(false),[fit,setFit]=useState(null),[neighbors,setNeighbors]=useState([]),[query,setQuery]=useState(''),[ready,setReady]=useState(false);const lock=useRef(false),processing=useRef(false),selection=useRef(0);
  const workspace=workspaces.find(w=>w.id===workspaceId)||workspaces[0];
- const data=allData.filter(r=>(r.workspace_id||'personal')===workspaceId);
+ const data=allData;
  const record=data.find(r=>r.id===oid);
  const set=(k,v)=>setP(x=>({...x,[k]:v}));
  const field=(k,label)=><View key={k} style={styles.field}><Text style={styles.label}>{label}</Text><TextInput style={styles.input} placeholderTextColor="#929A94" editable={!busy} value={p[k]} onChangeText={v=>set(k,v)} autoCapitalize={['id','cutoff'].includes(k)?'none':'sentences'} /></View>;
@@ -30,7 +30,7 @@ export default function StewardshipScreen({onClose,onLegacy,onNavigate}){
   if(!ready||processing.current||lock.current||AppState.currentState!=='active')return;
   processing.current=true;
   try{
-   const scope=(await Store.list()).filter(r=>(r.workspace_id||'personal')===workspaceId);let changed=false;
+   const scope=await Store.list();let changed=false;
    for(const r of scope){
     if(!automatic.hasPending(r,MODEL_KEY))continue;
     const result=await automatic.process(r,scope,{embed,vision,local,loop,modelKey:MODEL_KEY,source:p=>p.uri});
@@ -46,7 +46,7 @@ export default function StewardshipScreen({onClose,onLegacy,onNavigate}){
  async function saveNew(){
   if(!photos.length||photos.length>5)throw Error('Choose one to five references');
   const accessionNumber=p.id.trim();if(!accessionNumber||accessionNumber.length>128)throw Error('Enter an accession number of up to 128 characters');if(data.some(r=>accession(r).toLowerCase()===accessionNumber.toLowerCase()))throw Error('Accession already registered in this collection');
-  const stored=[];let saved=false;try{for(const uri of photos)stored.push(await Store.persistPhoto(uri));const r={...local.registration({...p,id:Crypto.randomUUID()},stored),accession:accessionNumber,workspace_id:workspaceId};await Store.save(r);saved=true;setOid(r.id);setP(fresh);setPhotos([]);selection.current++;await refresh();onNavigate?.();setMode('detail');setMessage('Artifact saved. Visual analysis queued.');queueAnalysis()}finally{if(!saved)for(const x of stored)await FS.deleteAsync(x.uri,{idempotent:true})}
+  const stored=[];let saved=false;try{for(const uri of photos)stored.push(await Store.persistPhoto(uri));const r={...local.registration({...p,id:accessionNumber},stored),accession:accessionNumber,workspace_id:workspaceId};await Store.save(r);saved=true;setOid(r.id);setP(fresh);setPhotos([]);selection.current++;await refresh();onNavigate?.();setMode('detail');setMessage('Artifact saved. Visual analysis queued.');queueAnalysis()}finally{if(!saved)for(const x of stored)await FS.deleteAsync(x.uri,{idempotent:true})}
  }
  async function updateReferences(){
   const r=requireRecord(),stored=[];let saved=false;try{if(r.photos.length+photos.length>5)throw Error('Maximum five references');for(const uri of photos){const x=await Store.persistPhoto(uri);stored.push(x);if([...r.photos,...stored.slice(0,-1)].some(y=>y.sha256===x.sha256))throw Error('Duplicate reference photograph')}const all=[];for(const x of [...r.photos,...stored])all.push(x);await Store.save({...r,photos:all,tags:local.tags(p.tags),version:r.version+1},r.version);saved=true;setPhotos([]);await refresh();setMessage('Reference and tag updates saved.');queueAnalysis()}finally{if(!saved)for(const x of stored)await FS.deleteAsync(x.uri,{idempotent:true})}
@@ -76,7 +76,7 @@ export default function StewardshipScreen({onClose,onLegacy,onNavigate}){
  const empty=(title,body)=><View style={styles.empty}><Text style={styles.cardTitle}>{title}</Text><Text style={styles.muted}>{body}</Text></View>;
  const findingCard=(x,i)=><TouchableOpacity key={x.oid+x.kind+i} disabled={busy} onPress={()=>{const r=data.find(r=>r.id===x.oid);if(r){select(r);switchMode('actions');setChoice({type:'finding',inspection_id:r.inspections.at(-1).id,kind:x.kind})}}} style={styles.finding}><View style={[styles.priority,{backgroundColor:x.priority>=3?'#FCE7DB':'#F1ECDC'}]}><Text style={{color:x.priority>=3?'#A44727':'#846B2E',fontWeight:'700'}}>P{x.priority}</Text></View><View style={{flex:1,gap:4}}><Text style={styles.cardTitle}>{accession(data.find(r=>r.id===x.oid)||{id:x.oid})} · {x.kind.replaceAll('_',' ')}</Text><Text style={styles.muted}>{x.text}</Text></View><Text style={styles.chevron}>›</Text></TouchableOpacity>;
  return <View style={styles.root}>
- <View style={styles.brandRow}><View style={styles.monogram}><Text style={styles.monogramText}>D</Text></View><View style={{flex:1}}><Text style={styles.brand}>DIR-CSAF</Text><Text style={styles.brandSub}>COLLECTIONS STEWARDSHIP</Text></View><TouchableOpacity style={{maxWidth:125}} disabled={busy} onPress={()=>switchMode('workspaces')}><Text numberOfLines={1} style={styles.eyebrow}>{workspace.institution} ⌄</Text><Text numberOfLines={1} style={styles.muted}>{workspace.collection}</Text></TouchableOpacity></View>
+ <View style={styles.brandRow}><View style={styles.monogram}><Text style={styles.monogramText}>D</Text></View><View style={{flex:1}}><Text style={styles.brand}>Museolens</Text><Text style={styles.brandSub}>COLLECTIONS STEWARDSHIP</Text></View><TouchableOpacity style={{maxWidth:125}} disabled={busy} onPress={()=>switchMode('workspaces')}><Text numberOfLines={1} style={styles.eyebrow}>{workspace.institution} ⌄</Text><Text numberOfLines={1} style={styles.muted}>{workspace.collection}</Text></TouchableOpacity></View>
  <View style={styles.nav}>{[['home','Overview'],['collection','Collection'],['review','Review'],['settings','Settings']].map(([key,label])=><TouchableOpacity key={key} disabled={busy} accessibilityRole="tab" accessibilityState={{selected:tab===key}} onPress={()=>switchMode(key)} style={[styles.navItem,tab===key&&styles.navActive]}><Text style={[styles.navText,tab===key&&styles.navTextActive]}>{label}</Text></TouchableOpacity>)}</View>
  {!['home','collection','review','settings'].includes(mode)&&<TouchableOpacity disabled={busy} onPress={()=>switchMode(mode==='publicDetail'?'library':mode==='library'?'collection':mode==='workspaces'||mode==='forecast'?'settings':mode==='register'||mode==='detail'?'collection':record?'detail':tab)}><Text style={styles.back}>‹  Back</Text></TouchableOpacity>}
  <Text style={styles.pageTitle}>{titles[mode]}</Text>{subtitle[mode]&&<Text style={styles.muted}>{subtitle[mode]}</Text>}
@@ -84,8 +84,8 @@ export default function StewardshipScreen({onClose,onLegacy,onNavigate}){
 
  {mode==='workspaces'&&<>
  <View style={styles.card}><Text style={styles.cardTitle}>Portfolio overview</Text><View style={styles.statRow}>{stat(new Set(workspaces.map(w=>w.institution.toLowerCase())).size,'Institutions')}{stat(workspaces.length,'Collections')}{stat(allData.length,'Objects')}</View><Text style={styles.muted}>{loop.queue(allData).length} open corrective actions across your collections</Text></View><Text style={styles.title}>Your institutions</Text>
- {workspaces.map(w=><TouchableOpacity key={w.id} disabled={busy} style={styles.objectCard} onPress={()=>task(()=>changeWorkspace(w.id))}><View style={{flex:1,gap:4}}><Text style={styles.cardTitle}>{w.institution}</Text><Text style={styles.muted}>{w.collection} · {allData.filter(r=>(r.workspace_id||'personal')===w.id).length} objects</Text></View><Text style={styles.eyebrow}>{w.id===workspaceId?'Selected':'›'}</Text></TouchableOpacity>)}
- <View style={styles.card}><Text style={styles.cardTitle}>Create a collection</Text><Text style={styles.label}>Institution name</Text><TextInput style={styles.input} value={institutionName} editable={!busy} onChangeText={setInstitutionName} placeholder="Museum or archive"/><Text style={styles.label}>Collection name</Text><TextInput style={styles.input} value={collectionName} editable={!busy} onChangeText={setCollectionName} placeholder="e.g. Textiles"/>{button('Create collection',()=>task(async()=>{const w=await Store.addWorkspace(institutionName,collectionName);setWorkspaces(await Store.workspaces());setInstitutionName('');setCollectionName('');await changeWorkspace(w.id)}),false,true)}</View>
+ {workspaces.map(w=><TouchableOpacity key={w.id} disabled={busy} style={styles.objectCard} onPress={()=>task(()=>changeWorkspace(w.id))}><View style={{flex:1,gap:4}}><Text style={styles.cardTitle}>{w.institution}</Text><Text style={styles.muted}>{w.collection} · {allData.length} objects</Text></View><Text style={styles.eyebrow}>{w.id===workspaceId?'Selected':'›'}</Text></TouchableOpacity>)}
+ <View style={styles.card}><Text style={styles.cardTitle}>My collection</Text><Text style={styles.muted}>Saved to your private visitor workspace on Museolens. This device holds your access credential.</Text></View>
  </>}
  {mode==='library'&&<>
  <View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>{['All institutions',...new Set(publicCatalog.map(r=>r.institution))].map(name=><View key={name}>{button(name,()=>setPublicInstitution(name),publicInstitution===name)}</View>)}</View>
@@ -132,8 +132,8 @@ export default function StewardshipScreen({onClose,onLegacy,onNavigate}){
  </View>}
  {mode==='detail'&&record&&<>{record.inspections.length===0&&empty('No inspections yet','Record a new inspection to start the condition history.')}<Text style={styles.title}>Inspection history</Text>{record?.inspections.slice().reverse().map(i=><View key={i.id} style={styles.card}><Image source={{uri:i.photo.uri}} style={styles.image}/><Text>{i.created_at} · {i.operator} · {i.condition} · {i.location}</Text><Text>{({pending_visual_analysis:'Visual analysis pending',inference_unavailable:'Visual analysis pending',unverified_candidates:'Visual comparison available',insufficient_reference_evidence:'More reference photographs needed',legacy_not_analyzed:'Not yet analyzed'})[i.analysis?.status]||'Not yet analyzed'}</Text>{i.analysis?.change?.patch_distances?.length===256&&<><Text>Learned feature differences (not damage diagnosis)</Text><View style={{width:224,height:224,flexDirection:'row',flexWrap:'wrap'}}>{i.analysis.change.patch_distances.map((v,j)=><View key={j} style={{width:14,height:14,backgroundColor:'rgba(190,55,15,'+Math.max(0,Math.min(1,v/2))+')'}}/>)}</View></>}{i.assessment?.issues.map(x=><Text key={x.kind}>{x.text}</Text>)}</View>)}
 </>}
- {mode==='settings'&&<>{button('Institutions & collections',()=>switchMode('workspaces'),false,true)}<View style={styles.card}><Text style={styles.cardTitle}>Data and evidence</Text>{button('Import previous records',()=>task(async()=>{const n=await Store.importLegacy();await refresh();setMessage(n+' legacy objects imported; original tables retained.')}))}{button('Export evidence',()=>task(async()=>{if(!(await Sharing.isAvailableAsync()))throw Error('Sharing unavailable');await Sharing.shareAsync(await Store.exportRecords(workspaceId),{mimeType:'application/json'});setMessage('Evidence exported.')}))}
- {button('Previous workspace',onLegacy)}{button('Institutional connection',onClose)}
+ {mode==='settings'&&<>{button('Institutions & collections',()=>switchMode('workspaces'),false,true)}<View style={styles.card}><Text style={styles.cardTitle}>Data and evidence</Text>{button('Export evidence',()=>task(async()=>{if(!(await Sharing.isAvailableAsync()))throw Error('Sharing unavailable');await Sharing.shareAsync(await Store.exportRecords(workspaceId),{mimeType:'application/json'});setMessage('Evidence exported.')}))}
+ <Text style={styles.muted}>{visitorEmail} · Email-only visitor. Export your work before ending access.</Text>{button('End visitor access',onClose)}
  {button('Preservation evaluation tools',()=>switchMode('forecast'))}</View></>}
  </View>
 }

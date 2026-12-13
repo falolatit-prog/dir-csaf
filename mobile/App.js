@@ -1,160 +1,37 @@
-import React, {useEffect,useState} from 'react';
-import {Alert,Image,KeyboardAvoidingView,Platform,SafeAreaView,StatusBar as NativeStatusBar,ScrollView,StyleSheet,Text,TextInput,TouchableOpacity,View} from 'react-native';
-import {CameraView,useCameraPermissions} from 'expo-camera';
-import * as FileSystem from 'expo-file-system/legacy';
-import {manipulateAsync,SaveFormat} from 'expo-image-manipulator';
-import * as ImagePicker from 'expo-image-picker';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import React,{useEffect,useRef,useState} from 'react';
+import {Alert,ActivityIndicator,Image,Linking,Platform,SafeAreaView,ScrollView,StatusBar as NativeStatusBar,StyleSheet,Text,TextInput,TouchableOpacity,View} from 'react-native';
 import {StatusBar} from 'expo-status-bar';
-import LocalCollectionScreen from './src/LocalCollectionScreen';
+import * as SecureStore from 'expo-secure-store';
 import StewardshipScreen from './src/StewardshipScreen';
-const {add,markSynced,pending}=require('./src/queue.cjs');
-const STORAGE_KEY='dircsaf.field.queue.v1';
-const SETTINGS_KEY='dircsaf.field.api.v1';
-const CLIENT_KEY='dircsaf.field.client.v1';
-function Button({title,onPress,disabled=false}){return <TouchableOpacity accessibilityRole="button" disabled={disabled} onPress={onPress} style={[styles.button,disabled&&{opacity:0.5}]}><Text style={styles.buttonText}>{title}</Text></TouchableOpacity>}
-function Field({label,value,onChangeText,placeholder,autoCapitalize='sentences',secure=false,disabled=false}){return <View style={styles.field}><Text style={styles.label}>{label}</Text><TextInput style={styles.input} value={value} onChangeText={onChangeText} placeholder={placeholder} autoCapitalize={autoCapitalize} secureTextEntry={secure} editable={!disabled} autoCorrect={!secure} /></View>}
+import InstitutionalFieldScreen from './InstitutionalFieldScreen';
+import {createVisitorStore} from './src/visitorStore';
+const {createApi}=require('./src/accountApi.cjs');
+const catalog=require('./src/publicCollections.json').records;
+const api=createApi(),key='museolens.visitor.v1';
+const options={keychainAccessible:SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY};
 export default function App(){
- const [scanning,setScanning]=useState(false);
- const [localMode,setLocalMode]=useState(true);
- const [legacyMode,setLegacyMode]=useState(false);
- const localScroll=React.useRef(null);
- const [cameraPermission,requestCameraPermission]=useCameraPermissions();
- const scanLock=React.useRef(false);
- async function startScan(){const p=cameraPermission?.granted?cameraPermission:await requestCameraPermission();if(!p.granted){Alert.alert('Camera permission required');return}scanLock.current=false;setScanning(true)}
- const [apiUrl,setApiUrl]=useState('');
- const [clientId,setClientId]=useState('');
- const [token,setToken]=useState('');
- const [objectId,setObjectId]=useState('');
- const [location,setLocation]=useState('');
- const [observer,setObserver]=useState('');
- const [evidence,setEvidence]=useState('');
- const [photo,setPhoto]=useState(null);
- const [condition,setCondition]=useState('unknown');
- const [notes,setNotes]=useState('');
- const [queue,setQueue]=useState([]);
- const [busy,setBusy]=useState(false);
- const [visionFinding,setVisionFinding]=useState(null);
- const [message,setMessage]=useState('Field observations are not identity confirmations.');
- useEffect(()=>{(async()=>{try{
-   let id=await AsyncStorage.getItem(CLIENT_KEY);
-   if(!id){id='device-'+Date.now()+'-'+Math.random().toString(36).slice(2);await AsyncStorage.setItem(CLIENT_KEY,id)}
-   setClientId(id);
-   const saved=await AsyncStorage.getItem(STORAGE_KEY);
-   if(saved)setQueue(JSON.parse(saved));
-   const url=await AsyncStorage.getItem(SETTINGS_KEY);
-   if(url)setApiUrl(url);
- }catch(e){setMessage('Unable to load locally saved observations: '+e.message)}})()},[]);
- async function persist(next){await AsyncStorage.setItem(STORAGE_KEY,JSON.stringify(next));setQueue(next)}
- async function capture(){
-   const permission=await ImagePicker.requestCameraPermissionsAsync();
-   if(!permission.granted){Alert.alert('Camera permission required','Enable camera permission to capture collection photographs.');return}
-   const result=await ImagePicker.launchCameraAsync({quality:0.7,allowsEditing:false});
-   if(!result.canceled){
-     try{
-       const a=result.assets[0], resize=a.width>=a.height?{width:1000}:{height:1000};
-       const processed=await manipulateAsync(a.uri,[{resize}],{compress:0.65,format:SaveFormat.JPEG});
-       const dir=FileSystem.documentDirectory+'dircsaf-photos/';
-       await FileSystem.makeDirectoryAsync(dir,{intermediates:true});
-       const destination=dir+Date.now()+'-'+Math.random().toString(36).slice(2)+'.jpg';
-       await FileSystem.copyAsync({from:processed.uri,to:destination});
-       setPhoto(destination);
-     }catch(e){Alert.alert('Photo could not be saved',e.message)}
-   }
- }
- async function save(){
-   if(busy)return;
-   setBusy(true);
-   try{
-     const localId='obs-'+Date.now()+'-'+Math.random().toString(36).slice(2);
-     const next=add(queue,{local_id:localId,object_id:objectId.trim(),observed_location:location.trim(),
-       observer:observer.trim(),evidence_ref:evidence.trim(),photo_uri:photo,condition,notes:notes.trim(),
-       captured_at:new Date().toISOString()});
-     await persist(next);setObjectId('');setLocation('');setEvidence('');setPhoto(null);setCondition('unknown');setNotes('');
-     setMessage('Observation queued locally. Photo will be uploaded when synchronized.');
-   }catch(e){Alert.alert('Cannot save observation',e.message)}finally{setBusy(false)}
- }
- async function analyzeInspection(item){
-   if(busy)return;
-   const pid=item.server_response?.photo_id;
-   if(!pid){Alert.alert('Photograph required','Synchronize an inspection photograph first.');return}
-   if(!/^https:\/\//i.test(apiUrl.trim())||!token.trim()){Alert.alert('Institutional sign in required');return}
-   setBusy(true);setVisionFinding(null);
-   try{const res=await fetch(apiUrl.trim().replace(/\/$/,'')+'/ai/vision/recognize',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({photo_id:pid})});
-   const result=await res.json();if(!res.ok)throw Error(result.error||'Vision inference failed');setVisionFinding(result)}
-   catch(e){setMessage(e.message)}finally{setBusy(false)}
- }
- async function sync(){
-   if(busy)return;
-   if(!clientId){Alert.alert('Device not ready','Wait for device initialization.');return}
-   if(!apiUrl.trim()||!token.trim()){Alert.alert('API settings required','Enter the reachable HTTPS API URL and access token.');return}
-   if(!/^https:\/\//i.test(apiUrl.trim())){Alert.alert('Invalid URL','Enter a full HTTPS URL.');return}
-   setBusy(true);
-   let current=queue;
-   try{
-     for(const item of pending(current)){
-       let evidenceRef=item.evidence_ref,photoId=null;
-       if(item.photo_uri){
-         const image_base64=await FileSystem.readAsStringAsync(item.photo_uri,{encoding:FileSystem.EncodingType.Base64});
-         if(image_base64.length>850000)throw Error('Photograph exceeds the upload limit');
-         const upload=await fetch(apiUrl.trim().replace(/\/$/,'')+'/photos',{
-           method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
-           body:JSON.stringify({object_id:item.object_id,image_base64})});
-         const receipt=await upload.json();
-         if(!upload.ok)throw Error(receipt.error||'Photo upload failed');
-         evidenceRef=evidenceRef+' | '+receipt.reference;photoId=receipt.id;
-       }
-       const response=await fetch(apiUrl.trim().replace(/\/$/,'')+'/observations/sync',{
-         method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
-         body:JSON.stringify({client_id:clientId,request_id:item.local_id,object_id:item.object_id,observed_location:item.observed_location,
-           observer:item.observer,evidence_ref:evidenceRef,...(item.condition?{condition:item.condition,notes:item.notes||'',photo_id:photoId}:photoId?{condition:'unknown',notes:'',photo_id:photoId}:{})})});
-       const result=await response.json();
-       if(!response.ok)throw new Error(result.error||'HTTP '+response.status);
-       current=markSynced(current,item.local_id,{...result,photo_id:photoId});
-       await persist(current);
-     }
-     await AsyncStorage.setItem(SETTINGS_KEY,apiUrl);
-     setMessage('Observations and attached photographs synchronized. Identity remains unverified.');
-   }catch(e){setMessage('Synchronization stopped. Remaining observations stay queued: '+e.message)}
-   finally{setBusy(false)}
- }
- if(localMode)return <SafeAreaView style={[styles.root,{backgroundColor:"#F6F5F0"},Platform.OS==="android"&&{paddingTop:NativeStatusBar.currentHeight||24,paddingBottom:24}]}><StatusBar style="dark"/><ScrollView ref={localScroll} keyboardShouldPersistTaps="handled" contentContainerStyle={{flexGrow:1}}>{legacyMode?<LocalCollectionScreen onClose={()=>setLegacyMode(false)}/>:<StewardshipScreen onNavigate={()=>localScroll.current?.scrollTo({y:0,animated:false})} onClose={()=>setLocalMode(false)} onLegacy={()=>setLegacyMode(true)}/>}</ScrollView></SafeAreaView>;
- if(scanning)return <SafeAreaView style={styles.root}><CameraView style={{flex:1}} barcodeScannerSettings={{barcodeTypes:['qr','code128','code39','ean13','ean8','upc_a','upc_e']}} onBarcodeScanned={({data})=>{if(scanLock.current)return;scanLock.current=true;setScanning(false);const value=String(data).trim();if(!/^[A-Za-z0-9._-]{1,128}$/.test(value)){Alert.alert('Unsupported label','Enter the collection identifier manually.');return}setObjectId(value);setMessage('Label captured. Confirm the object against the collection record.')}}/><Button title="Cancel scanning" onPress={()=>setScanning(false)}/></SafeAreaView>;
- return <SafeAreaView style={styles.root}><StatusBar style="light"/><ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-   <View style={styles.header}><Text style={styles.heading}>DIR-CSAF</Text><Text style={styles.subtitle}>COLLECTIONS STEWARDSHIP</Text><Text style={styles.headerSmall}>Field inspections</Text></View>
-   <View style={styles.queueItem}><Text style={styles.queueTitle}>Inspection workspace</Text><Text>{pending(queue).length} pending · {queue.length} total observations</Text></View><Text style={styles.notice}>{message}</Text>
-   <Button title="My local collection" onPress={()=>setLocalMode(true)} disabled={busy}/>
-   <Text style={styles.section}>Record physical observation</Text>
-   <Button title="Scan collection label" onPress={startScan} disabled={busy}/>
-   <Field label="Collection object ID" value={objectId} onChangeText={setObjectId} autoCapitalize="characters" placeholder="e.g. OBJ-001"/>
-   <Field label="Observed location" value={location} onChangeText={setLocation} placeholder="e.g. Storage Room B"/>
-   <Field label="Observer" value={observer} onChangeText={setObserver} placeholder="Staff name or identifier"/>
-   <Field label="Evidence reference" value={evidence} onChangeText={setEvidence} placeholder="Independent field note or identifier"/>
-   <Text style={styles.section}>Observed condition</Text><View style={{flexDirection:"row",flexWrap:"wrap",marginHorizontal:16,gap:6}}>{["unknown","good","fair","poor","critical"].map(c=><TouchableOpacity key={c} onPress={()=>setCondition(c)} style={{padding:10,borderRadius:5,borderWidth:1,borderColor:"#78936e",backgroundColor:c===condition?"#345b47":"white"}}><Text style={{color:c===condition?"white":"#233d32"}}>{c}</Text></TouchableOpacity>)}</View>
-   <Field label="Inspection notes" value={notes} onChangeText={setNotes} placeholder="Describe observed changes or handling concerns"/>
-   <Button title="Capture photograph" onPress={capture} disabled={busy}/>
-   {photo&&<View><Image source={{uri:photo}} style={styles.preview}/><Text style={styles.hint}>Photograph saved to app storage. It will upload over HTTPS during synchronization.</Text></View>}
-   <Button title="Save observation offline" onPress={save} disabled={busy}/>
-   <Text style={styles.section}>Synchronization</Text>
-   <Field label="API base URL (reachable from this device)" value={apiUrl} onChangeText={setApiUrl} placeholder="https://your-development-api.example" autoCapitalize="none"/>
-   <Field label="Access token (not stored)" value={token} onChangeText={setToken} placeholder="Enter session token" autoCapitalize="none" secure={true}/>
-   <Text style={styles.hint}>Use an individually provisioned credential and an HTTPS deployment. Local data is not encrypted by this app; use managed devices and fictional records until security review.</Text>
-   <Button title={busy?'Synchronizing...':'Synchronize queued observations'} onPress={sync} disabled={busy}/>
-   {visionFinding&&<View style={styles.queueItem}><Text style={styles.queueTitle}>AI identification review</Text><Text>{visionFinding.status.replaceAll("_"," ")}</Text>{visionFinding.candidates.map(c=><Text key={c.object_id}>{c.object_id} · {c.similarity.toFixed(3)}</Text>)}<Text style={styles.hint}>Finding {visionFinding.finding_id}. Candidate ranking requires independent evidence.</Text></View>}
-   <Text style={styles.section}>Local observation queue</Text>
-   <Text style={styles.hint}>{pending(queue).length} pending of {queue.length} locally saved observations</Text>
-   {queue.slice().reverse().map(item=><View key={item.local_id} style={styles.queueItem}><Text style={styles.queueTitle}>{item.object_id} | {item.observed_location}</Text><Text>{item.sync_status==='synced'?'Synchronized':'Pending sync'}</Text><Text style={styles.hint}>Photo: {item.photo_uri?'stored locally':'none'}</Text>{item.server_response?.photo_id&&<Button title="Analyze artifact with AI" onPress={()=>analyzeInspection(item)} disabled={busy}/>}</View>)}
+ const [mode,setMode]=useState('loading'),[visitor,setVisitor]=useState(null),[store,setStore]=useState(null),[staff,setStaff]=useState(null),[email,setEmail]=useState(''),[password,setPassword]=useState(''),[consent,setConsent]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[search,setSearch]=useState(''),[stats,setStats]=useState(null);
+ const scroll=useRef(null),lock=useRef(false),activeStore=useRef(null);
+ async function task(fn){if(lock.current)return;lock.current=true;setBusy(true);setMessage('');try{await fn()}catch(e){setMessage(e.message)}finally{setBusy(false);lock.current=false}}
+ function openVisitor(account){const next=createVisitorStore(account,()=>{SecureStore.deleteItemAsync(key,options).catch(()=>{});next.close().catch(()=>{});setVisitor(null);setStore(null);setMode('visitor-entry');setMessage('Visitor access expired. Register again to create a new collection.')});activeStore.current=next;setVisitor(account);setStore(next);setMode('collection');setEmail('')}
+ useEffect(()=>{(async()=>{try{if(!await SecureStore.isAvailableAsync())throw Error('Secure credential storage is unavailable on this device');const token=await SecureStore.getItemAsync(key,options);if(token){try{openVisitor(await api.resume(token));return}catch(e){if(e.status===401)await SecureStore.deleteItemAsync(key,options);else throw e}}setMode('entry')}catch(e){setMessage(e.message);setMode('entry')}})()},[]);
+ async function enterVisitor(){const saved=await SecureStore.getItemAsync(key,options);if(saved){try{openVisitor(await api.resume(saved));return}catch(e){if(e.status!==401)throw e;await SecureStore.deleteItemAsync(key,options)}}setMode('visitor-entry')}
+ async function register(){if(!consent)throw Error('Consent is required');const existing=await SecureStore.getItemAsync(key,options);if(existing){await enterVisitor();return}const a=await api.register(email,consent);await SecureStore.setItemAsync(key,a.token,options);openVisitor(a)}
+ async function forget(){await SecureStore.deleteItemAsync(key,options);await activeStore.current?.close();activeStore.current=null;setStore(null);setVisitor(null);setConsent(false);setMode('entry')}
+ function confirmForget(){Alert.alert('End access?','Export your collection first. An unverified email cannot recover saved work from another device.',[{text:'Cancel',style:'cancel'},{text:'End access',style:'destructive',onPress:()=>task(forget)}])}
+ async function login(){const a=await api.login(email,password);setStaff(a);setPassword('');setStats(null);setMode('staff-home');try{if(a.role==='admin')setStats(await api.staffRead(a.token,'/visitor/stats'))}catch(e){setMessage(e.message)}}
+ async function signOut(){const a=staff;setStaff(null);setStats(null);setPassword('');setMode('entry');try{if(a)await api.logout(a.token)}catch{setMessage('Signed out locally. Server revocation could not be confirmed.')}}
+ const button=(label,onPress,primary=true,disabled=false)=><TouchableOpacity accessibilityRole="button" onPress={onPress} disabled={busy||disabled} style={[s.button,!primary&&s.secondary,(busy||disabled)&&{opacity:.5}]}><Text style={[s.buttonText,!primary&&s.secondaryText]}>{label}</Text></TouchableOpacity>;
+ if(mode==='staff-field'&&staff)return <InstitutionalFieldScreen key={staff.email} session={staff} onSignOut={()=>task(signOut)}/>;
+ return <SafeAreaView style={[s.root,Platform.OS==='android'&&{paddingTop:NativeStatusBar.currentHeight||24}]}><StatusBar style="dark"/><ScrollView ref={scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={{flexGrow:1}}>
+ {mode==='collection'&&visitor&&store?<StewardshipScreen key={visitor.id} store={store} visitorEmail={visitor.email} onClose={confirmForget} onNavigate={()=>scroll.current?.scrollTo({y:0,animated:false})}/>:<View style={s.content}><Text style={s.brand}>Museolens</Text><Text style={s.eyebrow}>COLLECTIONS STEWARDSHIP</Text>
+ {mode==='loading'?<ActivityIndicator color="#345b47"/>:null}
+ {mode==='entry'&&<><Text style={s.title}>Explore. Inspect. Preserve.</Text><Text style={s.copy}>Explore collections or create your own workspace with an email address. No visitor password required.</Text>{button('Create or open my collection',()=>task(enterVisitor))}{button('Browse public collections',()=>setMode('public'),false)}{button('Explore fictional training institutions',()=>Linking.openURL('https://museolens.com/sample-museums.html'),false)}{button('Institutional sign in',()=>{setEmail('');setPassword('');setMode('staff-entry')},false)}</>}
+ {mode==='visitor-entry'&&<><Text style={s.title}>Create your collection</Text><Text style={s.copy}>Your photographs and artifact records will be saved to a private visitor workspace. Access is tied to this device. No password or email verification required.</Text><TextInput style={s.input} value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} placeholder="Email address" maxLength={254}/>{button((consent?'✓ ':'○ ')+'I agree to store sample records and photographs for this workspace.',()=>setConsent(x=>!x),false)}<Text style={s.copy}>Up to 50 artifacts and 20 MB. Inactive workspaces are removed after 30 days when the service is used. Do not submit confidential material. Export before ending access.</Text>{button('Create my collection',()=>task(register),true,!consent)}{button('Back',()=>setMode('entry'),false)}</>}
+ {mode==='staff-entry'&&<><Text style={s.title}>Institutional sign in</Text><TextInput style={s.input} value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} placeholder="Email address"/><TextInput style={s.input} value={password} onChangeText={setPassword} secureTextEntry autoCapitalize="none" autoCorrect={false} placeholder="Password"/>{button('Sign in',()=>task(login))}{button('Back',()=>{setPassword('');setMode('entry')},false)}</>}
+ {mode==='staff-home'&&staff&&<><Text style={s.title}>Institutional workspace</Text><Text style={s.copy}>{staff.email} · {staff.role}</Text>{stats&&<View style={s.card}><Text style={s.cardTitle}>Visitor registrations</Text><Text>{stats.unverified_addresses} distinct unverified emails · {stats.registrations} registrations</Text></View>}{button('Field inspection workspace',()=>setMode('staff-field'),true,staff.role==='reader')}{button('Open full institutional dashboard',()=>Linking.openURL('https://museolens.com/workspace.html'),false)}{button('Sign out',()=>task(signOut),false)}</>}
+ {mode==='public'&&<><Text style={s.title}>Public collections</Text>{button('Back',()=>setMode('entry'),false)}<TextInput style={s.input} value={search} onChangeText={setSearch} placeholder="Search title, material or institution"/>{catalog.filter(r=>[r.title,r.material,r.institution].some(v=>String(v||'').toLowerCase().includes(search.toLowerCase()))).map(r=><View key={r.id} style={s.card}>{r.image_url&&<Image source={{uri:r.image_url}} style={s.image}/>}<Text style={s.cardTitle}>{r.title}</Text><Text style={s.copy}>{r.institution} · {r.material}</Text>{button('Published record',()=>Linking.openURL(r.source),false)}</View>)}{button('Create my collection',()=>task(enterVisitor))}</>}
+ {message?<Text accessibilityRole="alert" style={s.notice}>{message}</Text>:null}{busy&&<ActivityIndicator color="#345b47"/>}</View>}
  </ScrollView></SafeAreaView>
 }
-const styles=StyleSheet.create({
- root:{flex:1,backgroundColor:'#f4f2ed'},content:{paddingBottom:36},header:{backgroundColor:'#345b47',padding:24},
- heading:{color:'white',fontSize:28,fontWeight:'bold'},subtitle:{color:'#e2edfa',fontSize:12,marginTop:6},headerSmall:{color:'white',fontSize:16,marginTop:14},
- notice:{margin:16,padding:14,backgroundColor:'#fff4d9',color:'#60471e',borderRadius:10},
- section:{fontSize:18,fontWeight:'bold',color:'#233d32',marginHorizontal:16,marginTop:20,marginBottom:8},
- field:{marginHorizontal:16,marginTop:10},label:{color:'#31485e',fontSize:13,marginBottom:5},
- input:{borderWidth:1,borderColor:'#c8d0c3',backgroundColor:'white',borderRadius:8,padding:12,fontSize:16},
- button:{marginHorizontal:16,marginTop:14,backgroundColor:'#345b47',borderRadius:9,padding:14,alignItems:'center'},
- buttonText:{color:'white',fontWeight:'600'},preview:{height:170,margin:16,borderRadius:8},hint:{marginHorizontal:16,color:'#627487',fontSize:12,marginTop:6},
- queueItem:{marginHorizontal:16,marginTop:8,padding:12,backgroundColor:'white',borderRadius:9,borderWidth:1,borderColor:'#e0e8f0'},
- queueTitle:{fontWeight:'600',color:'#233d32'}
-});
+const s=StyleSheet.create({root:{flex:1,backgroundColor:'#f6f5f0'},content:{padding:22,gap:13},brand:{fontSize:28,fontWeight:'800',color:'#234236'},eyebrow:{fontSize:11,letterSpacing:1.3,color:'#687c6e'},title:{fontSize:31,fontWeight:'700',color:'#234236',marginTop:12},copy:{fontSize:14,lineHeight:21,color:'#51655a'},button:{padding:14,borderRadius:9,backgroundColor:'#345b47',alignItems:'center'},buttonText:{fontWeight:'700',color:'#fff'},secondary:{backgroundColor:'#fff',borderWidth:1,borderColor:'#c5d0c5'},secondaryText:{color:'#345b47'},input:{borderWidth:1,borderColor:'#c5d0c5',backgroundColor:'#fff',borderRadius:8,padding:13,fontSize:16},notice:{padding:13,color:'#824317',backgroundColor:'#fff0dc',borderRadius:8},card:{padding:15,borderRadius:10,backgroundColor:'white',gap:8},cardTitle:{fontSize:17,fontWeight:'700',color:'#234236'},image:{width:'100%',height:170,resizeMode:'contain'}});
