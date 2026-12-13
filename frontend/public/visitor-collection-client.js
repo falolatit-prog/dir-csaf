@@ -1,9 +1,9 @@
 /* A server-backed visitor collection, scoped by an HttpOnly browser credential. */
 (function(root){'use strict';
 const MAX_PHOTO=450000;
-let owner=null;
+let owner=null,verified=false;
 async function request(action,body={}){
- const route=action==='workspace'?'visitor/workspace':'visitor/collection/'+action;
+ const route=action==='workspace'?'visitor/workspace':action.startsWith('recovery/')?'visitor/'+action:'visitor/collection/'+action;
  const response=await fetch('/api/'+route,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,...(owner?{workspace_id:owner}:{})})});
  const result=await response.json();if(!response.ok){const error=Error(result.error||'Collection service unavailable');error.status=response.status;if(owner&&(response.status===401||(response.status===409&&String(result.error).includes('workspace changed')))){if(typeof window!=='undefined')location.reload()}throw error}return result
 }
@@ -46,8 +46,10 @@ async function save(record,expectedVersion=null){const encoded=await encode(reco
 const api={request,preparePhoto,list,save};if(typeof module!=='undefined'&&module.exports){module.exports=api;return}root.VisitorCollectionClient=api;
 const $=id=>document.getElementById(id);
 let started=false;
+function renderVerification(){ $('verify-summary').textContent=verified?'Email verified. Use this email and a new access code on another device.':'Optional: verify your email now so you can recover your collection later.';$('verify-start').hidden=verified;if(verified)$('verify-finish').hidden=true; }
 function open(account){
- owner=account.id;
+ owner=account.id;verified=account.email_verified===true;
+ renderVerification();
  $('collection-entry').hidden=true;$('collection-account').hidden=false;$('collection-private').hidden=false;$('backup').hidden=false;
  $('collection-owner').textContent=account.email+' · Email-only visitor';
  try{sessionStorage.setItem('museolens-visitor-active-v1','yes')}catch{}
@@ -59,8 +61,14 @@ document.addEventListener('DOMContentLoaded',async()=>{
   event.preventDefault();const form=event.currentTarget,btn=form.querySelector('button[type=submit]');btn.disabled=true;
   try{const account=await request('workspace',{email:form.elements.email.value,consent:form.elements.consent.checked});form.reset();open(account)}catch(e){$('collection-entry-status').textContent=e.message}finally{btn.disabled=false}
  };
+ for(const purpose of ['verify','recover']){
+  let challenge=null;
+  const start=$ (purpose+'-start'),finish=$(purpose+'-finish'),status=$(purpose+'-status');
+  start.onsubmit=async e=>{e.preventDefault();const btn=start.querySelector('button');btn.disabled=true;try{const body=purpose==='recover'?{email:start.elements.email.value}:{};const result=await request('recovery/'+purpose+'/start',body);challenge=result.challenge;finish.hidden=false;status.textContent='If eligible, check your email for the code. It expires in 10 minutes.'}catch(err){status.textContent=err.message}finally{btn.disabled=false}};
+  finish.onsubmit=async e=>{e.preventDefault();const btn=finish.querySelector('button');btn.disabled=true;try{const result=await request('recovery/'+purpose+'/finish',{challenge,code:finish.elements.code.value});finish.reset();challenge=null;finish.hidden=true;if(purpose==='recover'){location.reload()}else{verified=result.email_verified===true;renderVerification();status.textContent='Email verified. Your collection can now be opened on another device.'}}catch(err){status.textContent=err.message}finally{btn.disabled=false}};
+ }
  $('collection-forget').onclick=async()=>{
-  if(!confirm('End access on this browser? Export your collection first. Without a verified recovery link, this workspace cannot be reopened after ending access.'))return;
+  if(!confirm(verified?'End access on this browser? You can return using an email code.':'End access on this browser? Verify your email or export first. An unverified collection cannot be recovered.'))return;
   try{await request('forget');sessionStorage.removeItem('museolens-visitor-active-v1');sessionStorage.removeItem('museolens-sample-v1');location.reload()}catch(e){$('collection-account-status').textContent=e.message}
  }
 });

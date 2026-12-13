@@ -17,7 +17,7 @@ function createApi(fetcher=globalThis.fetch){
   if(consent!==true)throw Error('Collection storage consent required');
   const account=await request('/visitor/workspace','POST',{email:email.trim(),consent:true});
   visitorToken(account.token);
-  if(!/^[a-f0-9]{32}$/.test(account.id)||account.email_verified!==false)throw Error('Invalid workspace response');
+  if(!/^[a-f0-9]{32}$/.test(account.id)||typeof account.email_verified!=='boolean')throw Error('Invalid workspace response');
   return account
  }
  async function resume(token){visitorToken(token);const account=await request('/visitor/collection/me','POST',{},token);if(!/^[a-f0-9]{32}$/.test(account.id))throw Error('Invalid workspace response');return {...account,token}}
@@ -34,6 +34,19 @@ function createApi(fetcher=globalThis.fetch){
  }
  async function logout(token){staffToken(token);return request('/auth/logout','POST',{},token)}
  async function staffRead(token,path){staffToken(token);if(!['/health','/me','/objects','/dashboard','/visitor/stats'].includes(path))throw Error('Invalid institutional operation');return request(path,'GET',{},token)}
- return {register,resume,collection,login,logout,staffRead}
+ async function recoveryStart(purpose,email,token){
+  if(!['verify','recover'].includes(purpose))throw Error('Invalid recovery operation');
+  if(purpose==='verify')visitorToken(token);
+  return request('/visitor/recovery/'+purpose+'/start','POST',purpose==='recover'?{email:email.trim()}:{},purpose==='verify'?token:undefined)
+ }
+ async function recoveryFinish(purpose,challenge,code,token){
+  if(!['verify','recover'].includes(purpose))throw Error('Invalid recovery operation');
+  if(purpose==='verify')visitorToken(token);
+  const result=await request('/visitor/recovery/'+purpose+'/finish','POST',{challenge,code},purpose==='verify'?token:undefined);
+  if(result.email_verified!==true||!/^[a-f0-9]{32}$/.test(result.id))throw Error('Invalid recovery response');
+  if(purpose==='recover')visitorToken(result.token);
+  return result
+ }
+ return {register,resume,collection,login,logout,staffRead,recoveryStart,recoveryFinish}
 }
 module.exports={BASE,createApi};

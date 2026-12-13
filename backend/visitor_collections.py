@@ -29,6 +29,16 @@ def _schema(db):
     CREATE TABLE IF NOT EXISTS visitor_workspaces(
         id TEXT PRIMARY KEY, email TEXT NOT NULL, digest TEXT NOT NULL UNIQUE,
         last_seen INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS visitor_verified(
+        owner TEXT PRIMARY KEY REFERENCES visitor_workspaces(id) ON DELETE CASCADE,
+        email TEXT NOT NULL UNIQUE, verified_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS visitor_devices(
+        digest TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES visitor_workspaces(id) ON DELETE CASCADE,
+        last_seen INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS visitor_recovery_codes(
+        id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES visitor_workspaces(id) ON DELETE CASCADE,
+        purpose TEXT NOT NULL, digest TEXT NOT NULL, expires INTEGER NOT NULL,
+        attempts INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS visitor_objects(
         owner TEXT NOT NULL REFERENCES visitor_workspaces(id) ON DELETE CASCADE,
         id TEXT NOT NULL, version INTEGER NOT NULL, content TEXT NOT NULL,
@@ -51,9 +61,17 @@ def _owner(db, token, now):
     row=db.execute("SELECT id,email FROM visitor_workspaces WHERE digest=? AND last_seen>?",
                    (hashlib.sha256(token.encode()).hexdigest(),now-TTL)).fetchone()
     if not row:
+        row=db.execute("""SELECT w.id,w.email FROM visitor_devices d JOIN visitor_workspaces w ON w.id=d.owner
+            WHERE d.digest=? AND d.last_seen>? AND w.last_seen>?""",
+            (hashlib.sha256(token.encode()).hexdigest(),now-TTL,now-TTL)).fetchone()
+    if not row:
         raise Unauthorized()
+    db.execute("UPDATE visitor_devices SET last_seen=? WHERE digest=?", (now,hashlib.sha256(token.encode()).hexdigest()))
     db.execute("UPDATE visitor_workspaces SET last_seen=? WHERE id=?", (now,row[0]))
     return row
+
+def _verified(db,owner):
+    return bool(db.execute("SELECT 1 FROM visitor_verified WHERE owner=?",(owner,)).fetchone())
 
 def _transaction(db):
     _schema(db)
@@ -83,7 +101,7 @@ def create(email, consent, token=None, path=None, now=None):
             else:
                 if existing!=email:
                     raise Conflict("This browser already has a different collection. End that session first.")
-                return {"id":owner,"email":existing,"email_verified":False,"token":token}
+                return {"id":owner,"email":existing,"email_verified":_verified(db,owner),"token":token}
         if db.execute("SELECT COUNT(*) FROM visitor_workspaces").fetchone()[0]>=MAX_WORKSPACES:
             raise ValueError("Visitor capacity reached. Try again later.")
     # Existing registration function preserves its public response and rate limits.
@@ -107,7 +125,7 @@ def operate(token, action, payload=None, path=None, now=None):
         _prune(db,now)
         owner,email=_owner(db,token,now)
         if action=="me":
-            return {"id":owner,"email":email,"email_verified":False,"retention_days":30}
+            return {"id":owner,"email":email,"email_verified":_verified(db,owner),"retention_days":30}
         if p.get("workspace_id") != owner:
             raise Conflict("Visitor workspace changed. Reload before continuing.")
         if action=="list":

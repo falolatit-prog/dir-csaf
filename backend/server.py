@@ -4,6 +4,7 @@ import os
 import hmac
 import accounts
 import visitor_collections as vc
+import visitor_recovery as recovery
 from pathlib import Path
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -35,6 +36,30 @@ class Handler(BaseHTTPRequestHandler):
 
     def dispatch(self, method):
         path = urlparse(self.path).path
+        if path in ("/visitor/recovery/verify/start","/visitor/recovery/verify/finish","/visitor/recovery/recover/start","/visitor/recovery/recover/finish"):
+            if method != "POST":
+                return self.respond(405,{"error":"method not allowed"})
+            if os.environ.get("DIRCSAF_MODE") != "production":
+                return self.respond(503,{"error":"Email recovery not configured"})
+            length=int(self.headers.get("Content-Length","0"))
+            if not 0 <= length <= 4096:
+                return self.respond(413,{"error":"payload too large"})
+            payload=json.loads(self.rfile.read(length) or b"{}")
+            if not isinstance(payload,dict):
+                return self.respond(400,{"error":"JSON object required"})
+            auth=self.headers.get("Authorization","")
+            token=auth[7:] if auth.startswith("Bearer ") else None
+            purpose,action=path.split("/")[-2:]
+            try:
+                if action=="start":
+                    return self.respond(200,recovery.start(purpose,payload.get("email"),token))
+                return self.respond(200,recovery.finish(purpose,payload.get("challenge"),payload.get("code"),token))
+            except vc.Unauthorized:
+                return self.respond(401,{"error":"Visitor registration required"})
+            except recovery.MailUnavailable:
+                return self.respond(503,{"error":"Email recovery is not available"})
+            except accounts.RateLimited:
+                return self.respond(429,{"error":"Too many email requests; try again later"})
         if path == "/visitor/workspace" or path.startswith("/visitor/collection/"):
             if method != "POST":
                 return self.respond(405, {"error":"method not allowed"})
