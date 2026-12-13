@@ -37,6 +37,8 @@ function forecast(record,learning){
 }
 const core={scenario,trainingRows,forecast};
 if(typeof module!=='undefined'&&module.exports){module.exports=core;return}
+root.PublicHistory=core;
+if(!document.getElementById('visitor-form'))return;
 const $=id=>document.getElementById(id);
 const el=(tag,value,cls)=>{const n=document.createElement(tag);if(value!==undefined)n.textContent=value;if(cls)n.className=cls;return n};
 const key='museolens-visitor-active-v1';
