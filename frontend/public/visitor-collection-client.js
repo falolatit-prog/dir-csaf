@@ -48,38 +48,56 @@ async function list(){const result=await request('list'),next=new Map();for(cons
 async function save(record,expectedVersion=null){const encoded=await encode(record);await request('save',{record:encoded,expected_version:expectedVersion});records.set(record.id,record)}
 const api={request,preparePhoto,list,save};if(typeof module!=='undefined'&&module.exports){module.exports=api;return}root.VisitorCollectionClient=api;
 const $=id=>document.getElementById(id);
-let started=false;
+let started=false,currentView=null;
+const views={gallery:'saved-artifacts',add:'register-artifact',compare:'identify-artifact',account:'collection-account'};
 function renderVerification(){
- $('verify-summary').textContent=verified?'Email verified · Your collection is ready to use.':'Your collection is ready. Verify your email in account settings to enable future sign-ins.';
+ $('verify-summary').textContent=verified?'Email verified':'Email not yet verified';
+ $('account-verification').hidden=verified;
  $('verify-start').hidden=verified;if(verified)$('verify-finish').hidden=true;
 }
-function focusCollection(){
- const panel=$('register-artifact');panel.focus({preventScroll:true});panel.scrollIntoView({block:'start'});
+function showView(view,focus=true){
+ if(!owner)return;
+ if(!Object.prototype.hasOwnProperty.call(views,view))view='gallery';
+ const changed=currentView!==view;currentView=view;
+ for(const [name,id] of Object.entries(views))$(id).hidden=name!==view;
+ if(view==='account'){$('nav-account').setAttribute('aria-current','page');$('nav-collection').removeAttribute('aria-current')}
+ else{$('nav-collection').setAttribute('aria-current','page');$('nav-account').removeAttribute('aria-current')}
+ if(changed){notice('');if(focus){$(views[view]).focus({preventScroll:true});root.scrollTo({top:0,behavior:'auto'})}}
 }
+function navigate(view){
+ if(!Object.prototype.hasOwnProperty.call(views,view))view='gallery';
+ if(location.hash!=='#'+view)location.hash=view;
+ showView(view);
+}
+function syncView(){const route=location.hash.slice(1);showView(route)}
+root.CollectionNavigation={navigate,showView};
+root.addEventListener('hashchange',syncView);
+function notice(text){$('workspace-notice').textContent=text;$('workspace-notice').hidden=!text}
+root.CollectionNavigation.notice=notice;
 function open(account,goToCollection=false){
  owner=account.id;verified=account.email_verified===true;
  renderVerification();
- $('collection-intro').hidden=true;$('collection-entry').hidden=true;$('collection-account').hidden=false;$('collection-private').hidden=false;$('backup').hidden=false;
- $('collection-owner').textContent=account.email+' · Email-only visitor';
+ $('collection-intro').hidden=true;$('collection-entry').hidden=true;$('collection-private').hidden=false;$('nav-account').hidden=false;
+ $('collection-owner').textContent=account.email;
  try{sessionStorage.setItem('museolens-visitor-active-v1','yes')}catch{}
  if(!started){started=true;root.startVisitorCollectionUI()}
- if(goToCollection)focusCollection();
+ if(goToCollection)navigate('gallery');else syncView();
 }
 document.addEventListener('DOMContentLoaded',async()=>{
  try{open(await request('me'))}catch(e){$('collection-entry-status').textContent=e.status===401?'Enter your email to start.':'Saved collection could not be checked: '+e.message}
  $('collection-email-form').onsubmit=async event=>{
   event.preventDefault();const form=event.currentTarget,btn=form.querySelector('button[type=submit]');btn.disabled=true;
-  try{const account=await request('workspace',{email:form.elements.email.value,consent:form.elements.consent.checked});form.reset();open(account,true)}catch(e){$('collection-entry-status').textContent=e.message}finally{btn.disabled=false}
+  try{const account=await request('workspace',{email:form.elements.email.value,consent:form.elements.consent.checked});form.reset();open(account,true);notice('Your collection is ready. Add your first artifact.')}catch(e){$('collection-entry-status').textContent=e.message}finally{btn.disabled=false}
  };
  for(const purpose of ['verify','recover']){
   let challenge=null;
-  const start=$ (purpose+'-start'),finish=$(purpose+'-finish'),status=$(purpose+'-status');
+  const start=$(purpose+'-start'),finish=$(purpose+'-finish'),status=$(purpose+'-status');
   start.onsubmit=async e=>{e.preventDefault();const btn=start.querySelector('button');btn.disabled=true;try{const body=purpose==='recover'?{email:start.elements.email.value}:{};const result=await request('recovery/'+purpose+'/start',body);challenge=result.challenge;finish.hidden=false;status.textContent='If eligible, check your email for the code. It expires in 10 minutes.'}catch(err){status.textContent=err.message}finally{btn.disabled=false}};
-  finish.onsubmit=async e=>{e.preventDefault();const btn=finish.querySelector('button');btn.disabled=true;try{const result=await request('recovery/'+purpose+'/finish',{challenge,code:finish.elements.code.value});finish.reset();challenge=null;finish.hidden=true;if(purpose==='recover'){open(result,true);$('collection-account-status').textContent='Signed in. Your saved collection is ready.'}else{verified=result.email_verified===true;renderVerification();$('collection-account-settings').open=false;status.textContent='';$('collection-account-status').textContent='Email verified successfully. Add an artifact or continue working on this collection.';focusCollection()}}catch(err){status.textContent=err.message}finally{btn.disabled=false}};
+  finish.onsubmit=async e=>{e.preventDefault();const btn=finish.querySelector('button');btn.disabled=true;try{const result=await request('recovery/'+purpose+'/finish',{challenge,code:finish.elements.code.value});finish.reset();challenge=null;finish.hidden=true;if(purpose==='recover'){open(result,true);notice('Signed in. Your collection is ready.')}else{if(result.email_verified!==true)throw Error('Email verification could not be confirmed');verified=true;renderVerification();status.textContent='';navigate('gallery');notice('Email verified successfully.')}}catch(err){status.textContent=err.message}finally{btn.disabled=false}};
  }
  $('collection-forget').onclick=async()=>{
   if(!confirm(verified?'Sign out? You can sign in again with an email code.':'Sign out? Verify your email or export first. An unverified collection cannot be recovered.'))return;
-  try{await request('forget');sessionStorage.removeItem('museolens-visitor-active-v1');sessionStorage.removeItem('museolens-sample-v1');location.reload()}catch(e){$('collection-account-status').textContent=e.message}
+  try{await request('forget');sessionStorage.removeItem('museolens-visitor-active-v1');sessionStorage.removeItem('museolens-sample-v1');location.hash='gallery';location.reload()}catch(e){$('collection-account-status').textContent=e.message}
  }
 });
 })(typeof window!=='undefined'?window:globalThis);
