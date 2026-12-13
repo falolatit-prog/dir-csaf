@@ -1,0 +1,67 @@
+/* A server-backed visitor collection, scoped by an HttpOnly browser credential. */
+(function(root){'use strict';
+const MAX_PHOTO=450000;
+let owner=null;
+async function request(action,body={}){
+ const route=action==='workspace'?'visitor/workspace':'visitor/collection/'+action;
+ const response=await fetch('/api/'+route,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,...(owner?{workspace_id:owner}:{})})});
+ const result=await response.json();if(!response.ok){const error=Error(result.error||'Collection service unavailable');error.status=response.status;if(owner&&(response.status===401||(response.status===409&&String(result.error).includes('workspace changed')))){if(typeof window!=='undefined')location.reload()}throw error}return result
+}
+async function preparePhoto(file){
+ if(file.size<=MAX_PHOTO)return file;
+ const bitmap=await createImageBitmap(file);try{
+  const canvas=document.createElement('canvas');
+  for(const side of [1600,1200,900,640]){
+   const scale=Math.min(1,side/Math.max(bitmap.width,bitmap.height));canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+   const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+   for(const quality of [.82,.65,.45]){const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',quality));if(blob&&blob.size<=MAX_PHOTO)return blob}
+  }
+  throw Error('Photograph exceeds visitor storage limit')
+ }finally{bitmap.close()}
+}
+const cached=new Map(),uploaded=new Set();
+async function encodePhoto(photo){
+ const {blob,...meta}=photo;
+ if(!(blob instanceof Blob)||blob.size>MAX_PHOTO)throw Error('Photo is not ready for storage');
+ if(!uploaded.has(photo.sha256)){
+  const bytes=new Uint8Array(await blob.arrayBuffer());let text='';for(let i=0;i<bytes.length;i+=8192)text+=String.fromCharCode(...bytes.subarray(i,i+8192));
+  await request('photo_put',{hash:photo.sha256,mime:blob.type,data:btoa(text)});uploaded.add(photo.sha256);cached.set(photo.sha256,blob)
+ }
+ return meta
+}
+async function decodePhoto(meta){
+ if(!cached.has(meta.sha256)){
+  const result=await request('photo_get',{hash:meta.sha256});const bytes=Uint8Array.from(atob(result.data),c=>c.charCodeAt(0));
+  const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
+  if(digest!==meta.sha256)throw Error('Saved photograph checksum mismatch');
+  cached.set(meta.sha256,new Blob([bytes],{type:result.mime}));uploaded.add(meta.sha256)
+ }
+ return {...meta,blob:cached.get(meta.sha256)}
+}
+async function encode(record){const photos=await Promise.all(record.photos.map(encodePhoto)),inspections=[];for(const i of record.inspections)inspections.push({...i,photo:await encodePhoto(i.photo)});return {...record,photos,inspections}}
+async function decode(record){const photos=await Promise.all(record.photos.map(decodePhoto)),inspections=[];for(const i of record.inspections)inspections.push({...i,photo:await decodePhoto(i.photo)});return {...record,photos,inspections}}
+let records=new Map();
+async function list(){const result=await request('list'),next=new Map();for(const item of result.objects){const current=records.get(item.id);next.set(item.id,current?.version===item.version?current:await decode((await request('get',{id:item.id})).record))}records=next;return [...records.values()]}
+async function save(record,expectedVersion=null){const encoded=await encode(record);await request('save',{record:encoded,expected_version:expectedVersion});records.set(record.id,record)}
+const api={request,preparePhoto,list,save};if(typeof module!=='undefined'&&module.exports){module.exports=api;return}root.VisitorCollectionClient=api;
+const $=id=>document.getElementById(id);
+let started=false;
+function open(account){
+ owner=account.id;
+ $('collection-entry').hidden=true;$('collection-account').hidden=false;$('collection-private').hidden=false;$('backup').hidden=false;
+ $('collection-owner').textContent=account.email+' · Email-only visitor';
+ try{sessionStorage.setItem('museolens-visitor-active-v1','yes')}catch{}
+ if(!started){started=true;root.startVisitorCollectionUI()}
+}
+document.addEventListener('DOMContentLoaded',async()=>{
+ try{open(await request('me'))}catch(e){$('collection-entry-status').textContent=e.status===401?'Enter your email to start.':'Saved collection could not be checked: '+e.message}
+ $('collection-email-form').onsubmit=async event=>{
+  event.preventDefault();const form=event.currentTarget,btn=form.querySelector('button[type=submit]');btn.disabled=true;
+  try{const account=await request('workspace',{email:form.elements.email.value,consent:form.elements.consent.checked});form.reset();open(account)}catch(e){$('collection-entry-status').textContent=e.message}finally{btn.disabled=false}
+ };
+ $('collection-forget').onclick=async()=>{
+  if(!confirm('End access on this browser? Export your collection first. Without a verified recovery link, this workspace cannot be reopened after ending access.'))return;
+  try{await request('forget');sessionStorage.removeItem('museolens-visitor-active-v1');sessionStorage.removeItem('museolens-sample-v1');location.reload()}catch(e){$('collection-account-status').textContent=e.message}
+ }
+});
+})(typeof window!=='undefined'?window:globalThis);

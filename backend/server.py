@@ -3,6 +3,7 @@ import json
 import os
 import hmac
 import accounts
+import visitor_collections as vc
 from pathlib import Path
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -34,6 +35,29 @@ class Handler(BaseHTTPRequestHandler):
 
     def dispatch(self, method):
         path = urlparse(self.path).path
+        if path == "/visitor/workspace" or path.startswith("/visitor/collection/"):
+            if method != "POST":
+                return self.respond(405, {"error":"method not allowed"})
+            if os.environ.get("DIRCSAF_MODE") != "production":
+                return self.respond(503, {"error":"Visitor collection service not configured"})
+            length=int(self.headers.get("Content-Length","0"))
+            if not 0 <= length <= 800000:
+                return self.respond(413, {"error":"payload too large"})
+            payload=json.loads(self.rfile.read(length) or b"{}")
+            if not isinstance(payload,dict):
+                return self.respond(400, {"error":"JSON object required"})
+            auth=self.headers.get("Authorization","")
+            token=auth[7:] if auth.startswith("Bearer ") else None
+            try:
+                if path == "/visitor/workspace":
+                    return self.respond(200,vc.create(payload.get("email"),payload.get("consent"),token))
+                return self.respond(200,vc.operate(token,path.removeprefix("/visitor/collection/"),payload))
+            except vc.Unauthorized:
+                return self.respond(401,{"error":"Visitor registration required"})
+            except vc.Conflict as e:
+                return self.respond(409,{"error":str(e)})
+            except accounts.RateLimited:
+                return self.respond(429,{"error":"Too many attempts. Try again later."})
         if path in ("/visitor/register", "/auth/login", "/auth/logout"):
             if method != "POST":
                 return self.respond(405, {"error":"method not allowed"})
