@@ -18,3 +18,5 @@ test('dropdown filters records, retains search, and follows artifact deep links'
  search.value='';picker.value='';picker.onchange();assert.equal(objects.children.length,36);
  location.hash='#artifact=TRAIN-M01-001';listeners.hashchange();assert.equal(picker.value,'TRAIN-M01');assert.equal(objects.children.length,12);
 });
+
+test('sample page uses professional heading and a linked disclosure at the bottom',()=>{const h=read('sample-museums.html');assert.match(h,/<h1>Explore sample collections<sup class="sample-note-marker"><a href="#sample-note"/);assert.doesNotMatch(h.slice(h.indexOf('<section class="hero"'),h.indexOf('<div class="metrics"')),/fictional|training/i);assert.match(h,/<footer><p id="sample-note">\* Sample institutions, accession records, events, measurements and illustrations are fictional/);assert.match(h,/Reset sample records/)});

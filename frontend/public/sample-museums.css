@@ -4,3 +4,5 @@
 
 .discrepancy-summary{background:#f6e9d6!important;border-left:4px solid #a36c2b;padding:13px;font-weight:700;margin-bottom:8px}
 #institutions{display:block;min-height:46px;font-weight:500;padding:10px 12px;cursor:pointer;border-color:#bfcbbf;background:#fffefa;margin-bottom:14px}
+
+.sample-note-marker{font-size:.42em;vertical-align:super;margin-left:.16em;line-height:0}.sample-note-marker a{color:inherit;text-decoration:none}.sample-note-marker a:hover{text-decoration:underline}#sample-note{font-size:12px;line-height:1.5;scroll-margin-top:18px}
