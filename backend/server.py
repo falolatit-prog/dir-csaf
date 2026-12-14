@@ -2,6 +2,7 @@
 import json
 import os
 import hmac
+import threading
 import accounts
 import pilot_enquiries as pilot
 import visitor_collections as vc
@@ -289,5 +290,13 @@ if __name__ == "__main__":
         raise SystemExit("Set DIRCSAF_DEV_TOKEN to a random string of at least 24 characters")
     if os.environ.get("DIRCSAF_MODE")=="production" and not Path(os.environ.get("DIRCSAF_USERS_FILE","/nonexistent")).is_file():
         raise SystemExit("Provision the private user registry before starting production mode")
-    print("DIR-CSAF API listening")
-    ThreadingHTTPServer((os.environ.get("DIRCSAF_BIND","127.0.0.1"), int(os.environ.get("PORT","8765"))), Handler).serve_forever()
+    print("DIR-CSAF API listening",flush=True)
+    httpd=ThreadingHTTPServer((os.environ.get("DIRCSAF_BIND","127.0.0.1"), int(os.environ.get("PORT","8765"))), Handler)
+    stop=threading.Event()
+    if os.environ.get("DIRCSAF_MODE")=="production":
+        threading.Thread(target=pilot.run_delivery,args=(DB_PATH,stop),daemon=True,name="pilot-email").start()
+    try:
+        httpd.serve_forever()
+    finally:
+        stop.set()
+        httpd.server_close()

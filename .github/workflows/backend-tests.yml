@@ -1,7 +1,7 @@
 name: Backend tests
 on:
   push:
-    branches: [main, 'fix/museolens-public-pilot']
+    branches: [main, 'fix/museolens-public-pilot', 'fix/pilot-email-delivery']
   pull_request:
 jobs:
   unit-tests:

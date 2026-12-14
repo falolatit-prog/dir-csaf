@@ -32,6 +32,11 @@ def send_code(email,code,purpose):
     msg["To"]=email
     msg["Subject"]="MuseoLens collection "+("verification" if purpose=="verify" else "access")+" code"
     msg.set_content("Your MuseoLens code is "+code+".\n\nEnter it on the screen where you requested it. It expires in 10 minutes and is single-use. If you did not request it, ignore this email. Do not share this code.")
+    send_message(msg)
+
+def send_message(msg):
+    if not configured():
+        raise MailUnavailable("Email delivery is not configured")
     try:
         port=int(os.environ.get("DIRCSAF_SMTP_PORT","587"))
         if port not in (465,587):
@@ -47,7 +52,9 @@ def send_code(email,code,purpose):
                 smtp.starttls(context=context)
                 smtp.ehlo()
             smtp.login(os.environ["DIRCSAF_SMTP_USER"],os.environ["DIRCSAF_SMTP_PASSWORD"])
-            smtp.send_message(msg)
+            refused=smtp.send_message(msg)
+            if refused:
+                raise MailUnavailable("Recipient refused")
     except (OSError,ValueError,smtplib.SMTPException):
         raise MailUnavailable("Email delivery unavailable") from None
 
