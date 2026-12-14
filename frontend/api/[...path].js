@@ -28,6 +28,17 @@ module.exports=async function handler(req,res){
      return res.status(200).send(Buffer.concat(chunks));
    }catch{return res.status(502).json({error:'Source image temporarily unavailable'})}
  }
+ if(path==='pilot/enquiry'){
+   if(req.method!=='POST')return res.status(405).json({error:'Method not allowed'});
+   const origins=new Set(['https://museolens.com','https://www.museolens.com']);if(process.env.VERCEL_URL)origins.add('https://'+process.env.VERCEL_URL);
+   if(!origins.has(req.headers.origin))return res.status(403).json({error:'Invalid request origin'});
+   if(!process.env.DIRCSAF_BACKEND_URL||process.env.DIRCSAF_AUTH_MODE!=='individual')return res.status(503).json({error:'Pilot enquiries unavailable'});
+   try{const target=new URL(process.env.DIRCSAF_BACKEND_URL);if(target.protocol!=='https:'||target.username||target.password||target.search||target.hash)throw Error('Invalid backend');
+   const body=JSON.stringify(req.body||{});if(Buffer.byteLength(body)>12000)return res.status(413).json({error:'Request too large'});
+   const r=await fetch(new URL('/pilot/enquiry',target),{method:'POST',headers:{'Content-Type':'application/json'},body,signal:AbortSignal.timeout(8000),redirect:'error'});
+   const data=await r.json();return res.status(r.status).json(data)
+   }catch{return res.status(502).json({error:'Pilot enquiry service unavailable'})}
+ }
  // Device-bound visitor credential: never forward it to institutional routes.
  const visitorRoutes=new Set(['visitor/workspace','visitor/collection/me','visitor/collection/list','visitor/collection/get','visitor/collection/save','visitor/collection/photo_put','visitor/collection/photo_get','visitor/collection/forget','visitor/recovery/verify/start','visitor/recovery/verify/finish','visitor/recovery/recover/start','visitor/recovery/recover/finish']);
  if(visitorRoutes.has(path)){

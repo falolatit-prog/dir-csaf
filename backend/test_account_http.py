@@ -102,6 +102,20 @@ class AccountHttpTests(unittest.TestCase):
             self.assertEqual(self.request("/visitor/recovery/recover/finish",{"challenge":challenge["challenge"],"code":sent[-1]})[0],400)
         self.assertEqual(self.request("/visitor/collection/get",{"workspace_id":owner,"id":"A1"},token)[0],200)
 
+    def test_pilot_enquiry_is_public_write_admin_read_only(self):
+        data={"name":"Curator","email":"curator@example.org","institution":"Example Museum","collection":"Ceramics","message":"Reconcile a location discrepancy","consent":True}
+        status,result=self.request("/pilot/enquiry",data)
+        self.assertEqual(status,201)
+        self.assertEqual(set(result),{"receipt"})
+        self.assertEqual(self.request("/pilot/enquiries")[0],401)
+        _,reader=self.request("/auth/login",{"email":"reader@example.org","password":"Validpassword123!"})
+        self.assertEqual(self.request("/pilot/enquiries",token=reader["token"])[0],403)
+        _,admin=self.request("/auth/login",{"email":"admin@example.org","password":"Validpassword123!"})
+        status,rows=self.request("/pilot/enquiries",token=admin["token"])
+        self.assertEqual(status,200)
+        self.assertEqual(rows[0]["receipt"],result["receipt"])
+        self.assertEqual(self.request("/pilot/enquiry")[0],405)
+
     def test_admin_stats(self):
         self.request("/visitor/register", {"email":"guest@example.org", "consent":True})
         _, body = self.request("/auth/login", {"email":"admin@example.org","password":"Validpassword123!"})

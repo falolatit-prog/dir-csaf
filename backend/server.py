@@ -3,6 +3,7 @@ import json
 import os
 import hmac
 import accounts
+import pilot_enquiries as pilot
 import visitor_collections as vc
 import visitor_recovery as recovery
 from pathlib import Path
@@ -36,6 +37,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def dispatch(self, method):
         path = urlparse(self.path).path
+        if path == "/pilot/enquiry":
+            if method != "POST": return self.respond(405,{"error":"method not allowed"})
+            if os.environ.get("DIRCSAF_MODE")!="production": return self.respond(503,{"error":"Pilot enquiries not configured"})
+            length=int(self.headers.get("Content-Length","0"))
+            if not 0 <= length <= 12000: return self.respond(413,{"error":"payload too large"})
+            payload=json.loads(self.rfile.read(length) or b"{}")
+            if not isinstance(payload,dict): return self.respond(400,{"error":"JSON object required"})
+            try: return self.respond(201,pilot.submit(DB_PATH,payload))
+            except pilot.RateLimited: return self.respond(429,{"error":"Too many enquiries; please try later"})
         if path in ("/visitor/recovery/verify/start","/visitor/recovery/verify/finish","/visitor/recovery/recover/start","/visitor/recovery/recover/finish"):
             if method != "POST":
                 return self.respond(405,{"error":"method not allowed"})
@@ -111,6 +121,9 @@ class Handler(BaseHTTPRequestHandler):
         if principal is None:
             return self.respond(401, {"error":"authentication required"})
         actor,role=principal
+        if path == "/pilot/enquiries":
+            if method!="GET" or role!="admin": return self.respond(403,{"error":"insufficient permission"})
+            return self.respond(200,pilot.list_enquiries(DB_PATH))
         if path == "/visitor/stats":
             if method != "GET" or role != "admin":
                 return self.respond(403, {"error":"insufficient permission"})
