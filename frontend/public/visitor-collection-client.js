@@ -52,7 +52,7 @@ let started=false,currentView=null;
 const views={gallery:'saved-artifacts',add:'register-artifact',compare:'identify-artifact',account:'collection-account'};
 function renderVerification(){
  $('verify-summary').textContent=verified?'Email verified':'Email not yet verified';
- $('account-verification').hidden=verified;
+ $('account-verification').hidden=verified;$('collection-forget-all').hidden=!verified;
  $('verify-start').hidden=verified;if(verified)$('verify-finish').hidden=true;
 }
 function showView(view,focus=true){
@@ -84,7 +84,7 @@ function open(account,goToCollection=false){
  if(goToCollection)navigate('gallery');else syncView();
 }
 document.addEventListener('DOMContentLoaded',async()=>{
- try{open(await request('me'))}catch(e){$('collection-entry-status').textContent=e.status===401?'Enter your email to start.':'Saved collection could not be checked: '+e.message}
+ try{open(await request('me'))}catch(e){$('collection-entry-status').textContent=e.status===401?'Sign in with your verified email to recover your collection, or create a new one.':'Saved collection could not be checked: '+e.message}
  $('collection-email-form').onsubmit=async event=>{
   event.preventDefault();const form=event.currentTarget,btn=form.querySelector('button[type=submit]');btn.disabled=true;
   try{const account=await request('workspace',{email:form.elements.email.value,consent:form.elements.consent.checked});form.reset();open(account,true);notice('Your collection is ready. Add your first artifact.')}catch(e){$('collection-entry-status').textContent=e.message}finally{btn.disabled=false}
@@ -95,9 +95,11 @@ document.addEventListener('DOMContentLoaded',async()=>{
   start.onsubmit=async e=>{e.preventDefault();const btn=start.querySelector('button');btn.disabled=true;try{const body=purpose==='recover'?{email:start.elements.email.value}:{};const result=await request('recovery/'+purpose+'/start',body);challenge=result.challenge;finish.hidden=false;status.textContent='If eligible, check your email for the code. It expires in 10 minutes.'}catch(err){status.textContent=err.message}finally{btn.disabled=false}};
   finish.onsubmit=async e=>{e.preventDefault();const btn=finish.querySelector('button');btn.disabled=true;try{const result=await request('recovery/'+purpose+'/finish',{challenge,code:finish.elements.code.value});finish.reset();challenge=null;finish.hidden=true;if(purpose==='recover'){open(result,true);notice('Signed in. Your collection is ready.')}else{if(result.email_verified!==true)throw Error('Email verification could not be confirmed');verified=true;renderVerification();status.textContent='';navigate('gallery');notice('Email verified successfully.')}}catch(err){status.textContent=err.message}finally{btn.disabled=false}};
  }
- $('collection-forget').onclick=async()=>{
-  if(!confirm(verified?'Sign out? You can sign in again with an email code.':'Sign out? Verify your email or export first. An unverified collection cannot be recovered.'))return;
-  try{await request('forget');sessionStorage.removeItem('museolens-visitor-active-v1');sessionStorage.removeItem('museolens-sample-v1');location.hash='gallery';location.reload()}catch(e){$('collection-account-status').textContent=e.message}
+ async function signOut(all=false){
+  if(!confirm(all?'Sign out of every device? Your verified collection will remain saved.':verified?'Sign out? You can sign in again with an email code.':'Sign out? Verify your email or export first. An unverified collection cannot be recovered.'))return;
+  try{await request(all?'forget_all':'forget');sessionStorage.removeItem('museolens-visitor-active-v1');for(let i=sessionStorage.length-1;i>=0;i--){const k=sessionStorage.key(i);if(k?.startsWith('museolens-sample-'))sessionStorage.removeItem(k)}location.hash='gallery';location.reload()}catch(e){$('collection-account-status').textContent=e.message}
  }
+ $('collection-forget').onclick=()=>signOut();
+ $('collection-forget-all').onclick=()=>signOut(true);
 });
 })(typeof window!=='undefined'?window:globalThis);

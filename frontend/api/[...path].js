@@ -28,14 +28,26 @@ module.exports=async function handler(req,res){
      return res.status(200).send(Buffer.concat(chunks));
    }catch{return res.status(502).json({error:'Source image temporarily unavailable'})}
  }
+ if(path==='pilot/enquiry'){
+   if(req.method!=='POST')return res.status(405).json({error:'Method not allowed'});
+   const origins=new Set(['https://museolens.com','https://www.museolens.com']);if(process.env.VERCEL_URL)origins.add('https://'+process.env.VERCEL_URL);
+   if(!origins.has(req.headers.origin))return res.status(403).json({error:'Invalid request origin'});
+   if(!process.env.DIRCSAF_BACKEND_URL||process.env.DIRCSAF_AUTH_MODE!=='individual')return res.status(503).json({error:'Pilot enquiries unavailable'});
+   try{const target=new URL(process.env.DIRCSAF_BACKEND_URL);if(target.protocol!=='https:'||target.username||target.password||target.search||target.hash)throw Error('Invalid backend');
+   const body=JSON.stringify(req.body||{});if(Buffer.byteLength(body)>12000)return res.status(413).json({error:'Request too large'});
+   const r=await fetch(new URL('/pilot/enquiry',target),{method:'POST',headers:{'Content-Type':'application/json'},body,signal:AbortSignal.timeout(8000),redirect:'error'});
+   const data=await r.json();return res.status(r.status).json(data)
+   }catch{return res.status(502).json({error:'Pilot enquiry service unavailable'})}
+ }
  // Device-bound visitor credential: never forward it to institutional routes.
- const visitorRoutes=new Set(['visitor/workspace','visitor/collection/me','visitor/collection/list','visitor/collection/get','visitor/collection/save','visitor/collection/photo_put','visitor/collection/photo_get','visitor/collection/forget','visitor/recovery/verify/start','visitor/recovery/verify/finish','visitor/recovery/recover/start','visitor/recovery/recover/finish']);
+ const visitorRoutes=new Set(['visitor/workspace','visitor/collection/me','visitor/collection/list','visitor/collection/get','visitor/collection/save','visitor/collection/photo_put','visitor/collection/photo_get','visitor/collection/forget','visitor/collection/forget_all','visitor/recovery/verify/start','visitor/recovery/verify/finish','visitor/recovery/recover/start','visitor/recovery/recover/finish']);
  if(visitorRoutes.has(path)){
    if(req.method!=='POST')return res.status(405).json({error:'Method not allowed'});
    const origins=new Set(['https://museolens.com','https://www.museolens.com']);if(process.env.VERCEL_URL)origins.add('https://'+process.env.VERCEL_URL);if(process.env.DIRCSAF_VISITOR_TEST_ORIGIN==='http://127.0.0.1:3000')origins.add(process.env.DIRCSAF_VISITOR_TEST_ORIGIN);if(!origins.has(req.headers.origin))return res.status(403).json({error:'Invalid request origin'});
    const match=(req.headers.cookie||'').match(/(?:^|;\s*)__Host-museolens-visitor=(mlv_[A-Za-z0-9_-]{43})(?:;|$)/);
    const cookie=(token,age)=>'__Host-museolens-visitor='+token+'; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age='+age;
-   if(path==='visitor/collection/forget'){res.setHeader('Set-Cookie',cookie('',0));return res.status(200).json({signed_out:true})}
+   const signout=path==='visitor/collection/forget'||path==='visitor/collection/forget_all';
+   if(signout&&!match){res.setHeader('Set-Cookie',cookie('',0));return res.status(200).json({signed_out:true})}
    if(path!=='visitor/workspace'&&!path.startsWith('visitor/recovery/recover/')&&!match)return res.status(401).json({error:'Visitor registration required'});
    if(!process.env.DIRCSAF_BACKEND_URL||process.env.DIRCSAF_AUTH_MODE!=='individual')return res.status(503).json({error:'Collection service not configured'});
    try{
@@ -47,10 +59,11 @@ module.exports=async function handler(req,res){
      const response=await fetch(new URL('/'+path,target),{method:'POST',headers,body,signal:AbortSignal.timeout(8000),redirect:'error'});
      const data=await response.json();
      if(response.ok){
-       if(path==='visitor/workspace'||path==='visitor/recovery/recover/finish'){
+       if(signout){res.setHeader('Set-Cookie',cookie('',0));}
+       else if(path==='visitor/workspace'||path==='visitor/recovery/recover/finish'){
          if(!/^mlv_[A-Za-z0-9_-]{43}$/.test(data.token||''))throw Error('Invalid visitor credential');
-         res.setHeader('Set-Cookie',cookie(data.token,2592000));delete data.token;
-       }else if(match)res.setHeader('Set-Cookie',cookie(match[1],2592000));
+         res.setHeader('Set-Cookie',cookie(data.token,Math.min(86400,Number.isFinite(data.session_remaining_seconds)?Math.max(0,Math.floor(data.session_remaining_seconds)):86400)));delete data.token;
+       }else if(match&&!path.startsWith('visitor/recovery/recover/'))res.setHeader('Set-Cookie',cookie(match[1],Math.min(86400,Number.isFinite(data.session_remaining_seconds)?Math.max(0,Math.floor(data.session_remaining_seconds)):86400)));
      }else if(response.status===401)res.setHeader('Set-Cookie',cookie('',0));
      return res.status(response.status).json(data);
    }catch{return res.status(502).json({error:'Collection service unavailable'})}
