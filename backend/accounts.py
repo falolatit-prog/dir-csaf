@@ -13,6 +13,8 @@ import time
 ROLES = ("reader", "field", "reviewer", "admin")
 ITERATIONS = 600_000
 SESSION_SECONDS = 8 * 3600
+STAFF_IDLE_SECONDS = 30 * 60
+ADMIN_IDLE_SECONDS = 15 * 60
 VISITOR_RETENTION = 30 * 86400
 EMAIL = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?\.[A-Za-z]{2,63}\Z")
 
@@ -55,6 +57,13 @@ def database(path=None):
             bucket TEXT NOT NULL, window INTEGER NOT NULL, attempts INTEGER NOT NULL,
             PRIMARY KEY(bucket,window));
         """)
+        # Add last activity without deleting accounts or existing records.
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            if "last_seen" not in {r[1] for r in db.execute("PRAGMA table_info(account_sessions)")}:
+                db.execute("ALTER TABLE account_sessions ADD COLUMN last_seen INTEGER")
+                # Legacy sessions have no reliable idle timestamp. Require a fresh sign-in.
+                db.execute("DELETE FROM account_sessions")
         yield db
     finally:
         db.close()
@@ -144,18 +153,26 @@ def login(email, password, path=None, now=None):
             if current != row:
                 return None
             db.execute("DELETE FROM account_sessions WHERE expires<=?", (now,))
-            db.execute("INSERT INTO account_sessions VALUES(?,?,?)", (_digest(token), email, now + SESSION_SECONDS))
-    return {"token": token, "expires_in": SESSION_SECONDS, "role": row[0]}
+            db.execute("INSERT INTO account_sessions(digest,email,expires,last_seen) VALUES(?,?,?,?)", (_digest(token), email, now + SESSION_SECONDS,now))
+    return {"token": token, "expires_in": SESSION_SECONDS, "idle_seconds":ADMIN_IDLE_SECONDS if row[0]=="admin" else STAFF_IDLE_SECONDS, "role": row[0]}
 
 def session_identity(token, path=None, now=None):
     if not isinstance(token, str) or not token.startswith("mls_") or len(token) != 47:
         return None
     now = int(time.time() if now is None else now)
-    with database(path) as db:
-        row = db.execute("""SELECT a.email,a.role FROM account_sessions s
+    with database(path) as db,db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("""SELECT a.email,a.role,s.last_seen FROM account_sessions s
             JOIN institutional_accounts a ON a.email=s.email
             WHERE s.digest=? AND s.expires>?""", (_digest(token), now)).fetchone()
-    return tuple(row) if row and row[1] in ROLES else None
+        if not row or row[1] not in ROLES or row[2] is None:
+            return None
+        idle=ADMIN_IDLE_SECONDS if row[1]=="admin" else STAFF_IDLE_SECONDS
+        if row[2]<=now-idle:
+            db.execute("DELETE FROM account_sessions WHERE digest=?",(_digest(token),))
+            return None
+        db.execute("UPDATE account_sessions SET last_seen=? WHERE digest=?",(now,_digest(token)))
+        return (row[0],row[1])
 
 def logout(token, path=None):
     if isinstance(token, str) and token.startswith("mls_") and len(token) == 47:

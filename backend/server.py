@@ -86,6 +86,8 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 if path == "/visitor/workspace":
                     return self.respond(200,vc.create(payload.get("email"),payload.get("consent"),token))
+                if path in ("/visitor/collection/forget","/visitor/collection/forget_all"):
+                    return self.respond(200,vc.sign_out(token,path.endswith("forget_all")))
                 return self.respond(200,vc.operate(token,path.removeprefix("/visitor/collection/"),payload))
             except vc.Unauthorized:
                 return self.respond(401,{"error":"Visitor registration required"})

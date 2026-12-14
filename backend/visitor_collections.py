@@ -8,7 +8,10 @@ import secrets
 import time
 import accounts
 
-TTL = 30 * 86400
+TTL = 30 * 86400  # unverified workspace retention
+VERIFIED_TTL = 180 * 86400
+SESSION_IDLE = 86400
+SESSION_MAX = 7 * 86400
 MAX_WORKSPACES = 500
 MAX_OBJECTS = 50
 MAX_WORKSPACE_BYTES = 20_000_000
@@ -35,6 +38,10 @@ def _schema(db):
     CREATE TABLE IF NOT EXISTS visitor_devices(
         digest TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES visitor_workspaces(id) ON DELETE CASCADE,
         last_seen INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS visitor_sessions(
+        digest TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES visitor_workspaces(id) ON DELETE CASCADE,
+        created INTEGER NOT NULL, last_seen INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS visitor_session_migrations(name TEXT PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS visitor_recovery_codes(
         id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES visitor_workspaces(id) ON DELETE CASCADE,
         purpose TEXT NOT NULL, digest TEXT NOT NULL, expires INTEGER NOT NULL,
@@ -53,29 +60,59 @@ def _now(now):
     return int(time.time() if now is None else now)
 
 def _prune(db, now):
-    db.execute("DELETE FROM visitor_workspaces WHERE last_seen <= ?", (now-TTL,))
+    db.execute("DELETE FROM visitor_sessions WHERE last_seen<=? OR created<=?",(now-SESSION_IDLE,now-SESSION_MAX))
+    db.execute("""DELETE FROM visitor_workspaces WHERE
+        (last_seen<=? AND NOT EXISTS(SELECT 1 FROM visitor_verified v WHERE v.owner=visitor_workspaces.id))
+        OR last_seen<=?""",(now-TTL,now-VERIFIED_TTL))
 
 def _owner(db, token, now):
     if not isinstance(token,str) or not TOKEN.fullmatch(token):
         raise Unauthorized()
-    row=db.execute("SELECT id,email FROM visitor_workspaces WHERE digest=? AND last_seen>?",
-                   (hashlib.sha256(token.encode()).hexdigest(),now-TTL)).fetchone()
-    if not row:
-        row=db.execute("""SELECT w.id,w.email FROM visitor_devices d JOIN visitor_workspaces w ON w.id=d.owner
-            WHERE d.digest=? AND d.last_seen>? AND w.last_seen>?""",
-            (hashlib.sha256(token.encode()).hexdigest(),now-TTL,now-TTL)).fetchone()
+    digest=hashlib.sha256(token.encode()).hexdigest()
+    row=db.execute("""SELECT w.id,w.email FROM visitor_sessions s JOIN visitor_workspaces w ON w.id=s.owner
+        WHERE s.digest=? AND s.last_seen>? AND s.created>?""",(digest,now-SESSION_IDLE,now-SESSION_MAX)).fetchone()
     if not row:
         raise Unauthorized()
-    db.execute("UPDATE visitor_devices SET last_seen=? WHERE digest=?", (now,hashlib.sha256(token.encode()).hexdigest()))
+    db.execute("UPDATE visitor_sessions SET last_seen=? WHERE digest=?", (now,digest))
     db.execute("UPDATE visitor_workspaces SET last_seen=? WHERE id=?", (now,row[0]))
     return row
 
 def _verified(db,owner):
     return bool(db.execute("SELECT 1 FROM visitor_verified WHERE owner=?",(owner,)).fetchone())
 
+def _session(db,owner,token,now):
+    db.execute("INSERT INTO visitor_sessions VALUES(?,?,?,?)",(hashlib.sha256(token.encode()).hexdigest(),owner,now,now))
+
 def _transaction(db):
     _schema(db)
     db.execute("BEGIN IMMEDIATE")
+    # Migrate once. Legacy creation timestamps are unavailable: use last activity.
+    if not db.execute("SELECT 1 FROM visitor_session_migrations WHERE name='v2'").fetchone():
+        db.execute("INSERT OR IGNORE INTO visitor_sessions SELECT digest,id,last_seen,last_seen FROM visitor_workspaces")
+        db.execute("INSERT OR IGNORE INTO visitor_sessions SELECT digest,owner,last_seen,last_seen FROM visitor_devices")
+        db.execute("INSERT INTO visitor_session_migrations VALUES('v2')")
+
+def _session_info(db,owner,token,now):
+    verified=_verified(db,owner)
+    created=db.execute("SELECT created FROM visitor_sessions WHERE digest=?",(hashlib.sha256(token.encode()).hexdigest(),)).fetchone()[0]
+    return {"email_verified":verified,"retention_days":180 if verified else 30,
+            "session_idle_seconds":SESSION_IDLE,"session_max_seconds":SESSION_MAX,
+            "session_remaining_seconds":min(SESSION_IDLE,max(0,created+SESSION_MAX-now))}
+
+def sign_out(token,all_devices=False,path=None,now=None):
+    now=_now(now)
+    with accounts.database(path) as db,db:
+        _transaction(db)
+        _prune(db,now)
+        owner,_=_owner(db,token,now)
+        if all_devices:
+            if not _verified(db,owner): raise ValueError("Verify your email before signing out all devices")
+            db.execute("DELETE FROM visitor_sessions WHERE owner=?",(owner,))
+            db.execute("DELETE FROM visitor_recovery_codes WHERE owner=?",(owner,))
+        else:
+            db.execute("DELETE FROM visitor_sessions WHERE digest=?",(hashlib.sha256(token.encode()).hexdigest(),))
+            db.execute("DELETE FROM visitor_recovery_codes WHERE owner=? AND purpose='verify'",(owner,))
+    return {"signed_out":True}
 
 def _quota(db, owner, delta):
     own=sum(db.execute("SELECT COALESCE(SUM(size),0) FROM "+table+" WHERE owner=?",(owner,)).fetchone()[0]
@@ -101,7 +138,7 @@ def create(email, consent, token=None, path=None, now=None):
             else:
                 if existing!=email:
                     raise Conflict("This browser already has a different collection. End that session first.")
-                return {"id":owner,"email":existing,"email_verified":_verified(db,owner),"token":token}
+                return {"id":owner,"email":existing,"token":token,**_session_info(db,owner,token,now)}
         if db.execute("SELECT COUNT(*) FROM visitor_workspaces").fetchone()[0]>=MAX_WORKSPACES:
             raise ValueError("Visitor capacity reached. Try again later.")
     # Existing registration function preserves its public response and rate limits.
@@ -115,7 +152,8 @@ def create(email, consent, token=None, path=None, now=None):
             raise ValueError("Visitor capacity reached. Try again later.")
         db.execute("INSERT INTO visitor_workspaces VALUES(?,?,?,?)",
                    (owner,email,hashlib.sha256(token.encode()).hexdigest(),now))
-    return {"id":owner,"email":email,"email_verified":False,"token":token}
+        _session(db,owner,token,now)
+        return {"id":owner,"email":email,"token":token,**_session_info(db,owner,token,now)}
 
 def operate(token, action, payload=None, path=None, now=None):
     now=_now(now)
@@ -125,7 +163,7 @@ def operate(token, action, payload=None, path=None, now=None):
         _prune(db,now)
         owner,email=_owner(db,token,now)
         if action=="me":
-            return {"id":owner,"email":email,"email_verified":_verified(db,owner),"retention_days":30}
+            return {"id":owner,"email":email,**_session_info(db,owner,token,now)}
         if p.get("workspace_id") != owner:
             raise Conflict("Visitor workspace changed. Reload before continuing.")
         if action=="list":

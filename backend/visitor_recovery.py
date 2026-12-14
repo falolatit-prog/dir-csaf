@@ -30,8 +30,8 @@ def send_code(email,code,purpose):
     msg=EmailMessage()
     msg["From"]=os.environ["DIRCSAF_SMTP_FROM"]
     msg["To"]=email
-    msg["Subject"]="Museolens collection "+("verification" if purpose=="verify" else "access")+" code"
-    msg.set_content("Your Museolens code is "+code+".\n\nEnter it on the screen where you requested it. It expires in 10 minutes and is single-use. If you did not request it, ignore this email. Do not share this code.")
+    msg["Subject"]="MuseoLens collection "+("verification" if purpose=="verify" else "access")+" code"
+    msg.set_content("Your MuseoLens code is "+code+".\n\nEnter it on the screen where you requested it. It expires in 10 minutes and is single-use. If you did not request it, ignore this email. Do not share this code.")
     try:
         port=int(os.environ.get("DIRCSAF_SMTP_PORT","587"))
         if port not in (465,587):
@@ -129,17 +129,16 @@ def finish(purpose,challenge,code,token=None,path=None,now=None):
                     existing=db.execute("SELECT owner FROM visitor_verified WHERE email=?",(email,)).fetchone()
                     if not existing or existing[0]==owner:
                         db.execute("INSERT OR IGNORE INTO visitor_verified VALUES(?,?,?)",(owner,email,now))
-                        result={"id":owner,"email":email,"email_verified":True}
+                        result={"id":owner,"email":email,**vc._session_info(db,owner,token,now)}
                 elif db.execute("SELECT 1 FROM visitor_verified WHERE owner=? AND email=?",(owner,email)).fetchone():
-                    # An existing device keeps access. Bound the number of extra devices.
-                    db.execute("DELETE FROM visitor_devices WHERE last_seen<=?",(now-vc.TTL,))
-                    rows=db.execute("SELECT digest FROM visitor_devices WHERE owner=? ORDER BY last_seen DESC,digest",(owner,)).fetchall()
+                    # Retain at most ten active sessions per verified workspace.
+                    rows=db.execute("SELECT digest FROM visitor_sessions WHERE owner=? ORDER BY last_seen DESC,digest",(owner,)).fetchall()
                     for old in rows[MAX_DEVICES-1:]:
-                        db.execute("DELETE FROM visitor_devices WHERE digest=?",(old[0],))
+                        db.execute("DELETE FROM visitor_sessions WHERE digest=?",(old[0],))
                     new_token="mlv_"+secrets.token_urlsafe(32)
-                    db.execute("INSERT INTO visitor_devices VALUES(?,?,?)",(hashlib.sha256(new_token.encode()).hexdigest(),owner,now))
+                    vc._session(db,owner,new_token,now)
                     db.execute("UPDATE visitor_workspaces SET last_seen=? WHERE id=?",(now,owner))
-                    result={"id":owner,"email":email,"email_verified":True,"token":new_token}
+                    result={"id":owner,"email":email,"token":new_token,**vc._session_info(db,owner,new_token,now)}
     if result is None:
         raise ValueError("Invalid or expired code, or this email is already associated with another verified collection.")
     return result

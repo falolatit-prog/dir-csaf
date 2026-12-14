@@ -7,8 +7,8 @@ function createApi(fetcher=globalThis.fetch){
  async function request(path,method='POST',body={},token){
   const headers={'Accept':'application/json',...(method==='POST'?{'Content-Type':'application/json'}:{}),...(token?{Authorization:'Bearer '+token}:{})};
   const response=await fetcher(BASE+path,{method,headers,...(method==='POST'?{body:JSON.stringify(body)}:{}),redirect:'error'});
-  let data;try{data=await response.json()}catch{throw Error('Museolens API returned an invalid response')}
-  if(!response.ok){const e=Error(data.error||'Museolens service unavailable');e.status=response.status;throw e}
+  let data;try{data=await response.json()}catch{throw Error('MuseoLens API returned an invalid response')}
+  if(!response.ok){const e=Error(data.error||'MuseoLens service unavailable');e.status=response.status;throw e}
   return data
  }
  function visitorToken(token){if(typeof token!=='string'||!VISITOR.test(token))throw Error('Visitor registration required')}
@@ -32,6 +32,7 @@ function createApi(fetcher=globalThis.fetch){
   if(!['reader','field','reviewer','admin'].includes(who.role))throw Error('Invalid institutional role');
   return {token:account.token,email:who.id,role:who.role}
  }
+ async function visitorLogout(token,all=false){visitorToken(token);return request('/visitor/collection/'+(all?'forget_all':'forget'),'POST',{},token)}
  async function logout(token){staffToken(token);return request('/auth/logout','POST',{},token)}
  async function staffRead(token,path){staffToken(token);if(!['/health','/me','/objects','/dashboard','/visitor/stats'].includes(path))throw Error('Invalid institutional operation');return request(path,'GET',{},token)}
  async function recoveryStart(purpose,email,token){
@@ -47,6 +48,6 @@ function createApi(fetcher=globalThis.fetch){
   if(purpose==='recover')visitorToken(result.token);
   return result
  }
- return {register,resume,collection,login,logout,staffRead,recoveryStart,recoveryFinish}
+ return {register,resume,collection,login,logout,visitorLogout,staffRead,recoveryStart,recoveryFinish}
 }
 module.exports={BASE,createApi};
