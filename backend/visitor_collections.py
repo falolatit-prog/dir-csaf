@@ -90,6 +90,9 @@ def _transaction(db):
     if not db.execute("SELECT 1 FROM visitor_session_migrations WHERE name='v2'").fetchone():
         db.execute("INSERT OR IGNORE INTO visitor_sessions SELECT digest,id,last_seen,last_seen FROM visitor_workspaces")
         db.execute("INSERT OR IGNORE INTO visitor_sessions SELECT digest,owner,last_seen,last_seen FROM visitor_devices")
+        # Destroy obsolete login digests once copied, preventing accidental reuse.
+        db.execute("UPDATE visitor_workspaces SET digest=lower(hex(randomblob(32)))")
+        db.execute("DELETE FROM visitor_devices")
         db.execute("INSERT INTO visitor_session_migrations VALUES('v2')")
 
 def _session_info(db,owner,token,now):
@@ -151,7 +154,7 @@ def create(email, consent, token=None, path=None, now=None):
         if db.execute("SELECT COUNT(*) FROM visitor_workspaces").fetchone()[0]>=MAX_WORKSPACES:
             raise ValueError("Visitor capacity reached. Try again later.")
         db.execute("INSERT INTO visitor_workspaces VALUES(?,?,?,?)",
-                   (owner,email,hashlib.sha256(token.encode()).hexdigest(),now))
+                   (owner,email,secrets.token_hex(32),now))
         _session(db,owner,token,now)
         return {"id":owner,"email":email,"token":token,**_session_info(db,owner,token,now)}
 

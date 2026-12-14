@@ -49,3 +49,17 @@ class SessionPolicyTests(unittest.TestCase):
             start=self.t+idle*2
             for elapsed in range(idle//2,28800,idle//2):self.assertEqual(a.session_identity(token,self.path,start+elapsed),(email,role))
             self.assertIsNone(a.session_identity(token,self.path,start+28800))
+
+    def test_legacy_credentials_migrate_once_and_cannot_be_resurrected(self):
+        token="mlv_"+"x"*43
+        import hashlib
+        digest=hashlib.sha256(token.encode()).hexdigest()
+        with a.database(self.path) as db,db:
+            v._transaction(db)
+            db.execute("DELETE FROM visitor_session_migrations")
+            db.execute("INSERT INTO visitor_workspaces VALUES(?,?,?,?)",("legacy","legacy@example.org",digest,self.t))
+        self.assertEqual(self.me(self.t,token)["id"],"legacy")
+        v.sign_out(token,path=self.path,now=self.t+1)
+        with self.assertRaises(v.Unauthorized):self.me(self.t+2,token)
+        with a.database(self.path) as db:
+            self.assertNotEqual(db.execute("SELECT digest FROM visitor_workspaces WHERE id='legacy'").fetchone()[0],digest)
